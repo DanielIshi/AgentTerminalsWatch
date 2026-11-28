@@ -7,7 +7,9 @@ import { Preferences } from "@capacitor/preferences";
 import { KeepAwake } from "@capacitor-community/keep-awake";
 import "./voice.css";
 import { AGENTEN, createSpracheClient, normalizeBaseUrl, type SpracheConfig } from "./api";
-import { base64ToBlob, openMic, type Mic } from "./recorder";
+import { base64ToBlob, openMic } from "./recorder";
+import { App as CapApp } from "@capacitor/app";
+import { MicSession, watchAppActivity } from "./micLifecycle";
 import { DEFAULT_BASE_URL, loadSettings, saveSettings, type VoiceMode, type VoiceSettings } from "./settings";
 import { createVad, DEFAULT_VAD } from "./vad";
 
@@ -26,7 +28,7 @@ const PHASE_TEXT: Record<Phase, string> = {
 
 const EMPTY: VoiceSettings = { baseUrl: DEFAULT_BASE_URL, user: "", password: "", agent: "CEO", mode: "hold" };
 
-export default function VoiceScreen() {
+export default function VoiceScreen({ onBusy }: { onBusy?: (busy: boolean) => void } = {}) {
   const [settings, setSettings] = useState<VoiceSettings>(EMPTY);
   const [loaded, setLoaded] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -40,7 +42,8 @@ export default function VoiceScreen() {
 
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
-  const micRef = useRef<Mic | null>(null);
+  const micSession = useRef(new MicSession(openMic)).current;
+  const wasFreihand = useRef(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const timerRef = useRef<number | null>(null);
   const holdStart = useRef(0);
@@ -66,6 +69,10 @@ export default function VoiceScreen() {
     });
   }, []);
 
+  useEffect(() => {
+    onBusy?.(phase !== "idle" || freihandAktiv);
+  }, [phase, freihandAktiv, onBusy]);
+
   // Bildschirm bleibt an, solange dieser Bildschirm offen ist.
   useEffect(() => {
     KeepAwake.keepAwake().catch(() => undefined);
@@ -81,16 +88,15 @@ export default function VoiceScreen() {
     }
   };
 
-  const ensureMic = useCallback(async (): Promise<Mic> => {
-    if (!micRef.current) micRef.current = await openMic();
-    return micRef.current;
+  const ensureMic = useCallback(async () => {
+    return micSession.ensure();
   }, []);
 
   useEffect(
     () => () => {
       stopTimer();
       audioRef.current?.pause();
-      micRef.current?.close();
+      micSession.release();
     },
     [],
   );
@@ -192,7 +198,7 @@ export default function VoiceScreen() {
     if (settings.mode !== "hold" || phaseRef.current !== "recording") return;
     stopTimer();
     setLevel(0);
-    const mic = micRef.current;
+    const mic = micSession.current;
     if (!mic) return;
     if (Date.now() - holdStart.current < MIN_HOLD_MS) {
       mic.cancel();
@@ -215,7 +221,7 @@ export default function VoiceScreen() {
       freihandRef.current = false;
       setFreihandAktiv(false);
       stopTimer();
-      micRef.current?.cancel();
+      micSession.current?.cancel();
       audioRef.current?.pause();
       setLevel(0);
       setPhase("idle");
@@ -226,6 +232,36 @@ export default function VoiceScreen() {
     setError("");
     await startFreihandRunde();
   };
+
+  // App geht in den Hintergrund (z.B. Wechsel zu Telegram): Mikrofon vollstaendig freigeben,
+  // sonst blockiert die App es dort. Freihand wird beim Zurueckkehren nur fortgesetzt, wenn es an war.
+  const lifecycle = useRef({ pause: () => {}, resume: () => {} });
+  lifecycle.current.pause = () => {
+    wasFreihand.current = freihandRef.current;
+    freihandRef.current = false; // die Freihand-Schleife startet keine neue Runde mehr
+    setFreihandAktiv(false);
+    stopTimer();
+    micSession.release(); // cancel + Tracks stoppen + AudioContext schliessen
+    const a = audioRef.current;
+    if (a && !a.paused) {
+      a.pause();
+      a.dispatchEvent(new Event("ended")); // loest die wartende Wiedergabe auf
+    }
+    setLevel(0);
+    if (phaseRef.current === "recording" || phaseRef.current === "listening") setPhase("idle");
+  };
+  lifecycle.current.resume = () => {
+    if (!wasFreihand.current) return;
+    wasFreihand.current = false;
+    freihandRef.current = true;
+    setFreihandAktiv(true);
+    // Laeuft noch eine Anfrage, startet senden() die naechste Runde selbst.
+    if (phaseRef.current === "idle") void startFreihandRunde();
+  };
+  useEffect(
+    () => watchAppActivity({ onPause: () => lifecycle.current.pause(), onResume: () => lifecycle.current.resume() }, document, CapApp),
+    [],
+  );
 
   const setMode = (mode: VoiceMode) => {
     if (freihandRef.current && mode === "hold") void toggleFreihand();

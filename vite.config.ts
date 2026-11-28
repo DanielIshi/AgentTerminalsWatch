@@ -1,5 +1,32 @@
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
+import { execSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+
+// Ein Commit-Hash fuer Web und APK: APP_COMMIT aus der Umgebung (scripts/release.sh setzt
+// ihn fuer beide Builds), sonst der Hash des Arbeitsstands.
+function gitCommit(): string {
+  if (process.env.APP_COMMIT) return process.env.APP_COMMIT;
+  try {
+    return execSync("git rev-parse --short=7 HEAD", { stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
+  } catch {
+    return "dev";
+  }
+}
+const commit = gitCommit();
+const builtAt = new Date().toISOString();
+
+// dist/version.json: dieselbe Angabe, die Web-Footer und APK zeigen. Damit laesst sich
+// von aussen pruefen, welcher Commit gerade ausgeliefert wird.
+function versionJson(): Plugin {
+  return {
+    name: "atw-version-json",
+    closeBundle() {
+      mkdirSync("dist", { recursive: true });
+      writeFileSync("dist/version.json", JSON.stringify({ commit, builtAt }) + "\n");
+    },
+  };
+}
 
 // https://vitejs.dev/config/
 export default defineConfig({
@@ -23,7 +50,11 @@ export default defineConfig({
   // Ein absoluter Basispfad repariert genau einen davon und schreibt den
   // anderen fest. Relative Pfade tragen unter beiden.
   base: "./",
-  plugins: [react()],
+  plugins: [react(), versionJson()],
+  define: {
+    __APP_COMMIT__: JSON.stringify(commit),
+    __APP_BUILT__: JSON.stringify(builtAt),
+  },
   build: {
     outDir: "dist",
   },
