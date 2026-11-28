@@ -1,6 +1,6 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
-import App from "./App";
+import Root from "./Root";
 import { initSentry } from "./sentry";
 
 // M2: no-op if VITE_SENTRY_DSN is not set (zero cost)
@@ -12,4 +12,4 @@ initSentry({
 
 const root = document.getElementById("root");
 if (!root) throw new Error("No #root element found");
-createRoot(root).render(<App />);
+createRoot(root).render(<Root />);
