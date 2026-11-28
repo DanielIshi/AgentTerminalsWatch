@@ -1,0 +1,71 @@
+/**
+ * SSE-Weg /api/sprache/stream und Verlauf /api/verlauf (SPRACHE API.md 29.11.).
+ */
+import { createSpracheClient } from "./api";
+
+const CFG = { baseUrl: "https://x.ts.net:8443", user: "u", password: "p" };
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+const sse = (txt: string) =>
+  new Response(new TextEncoder().encode(txt), { status: 200, headers: { "Content-Type": "text/event-stream" } });
+
+function client(handler: (url: string, init: RequestInit) => Response | Promise<Response>) {
+  const calls: { url: string; init: RequestInit }[] = [];
+  const f = async (url: string, init: RequestInit) => {
+    calls.push({ url, init });
+    if (url.endsWith("/api/auth/login")) return json(200, { token: "t" });
+    return handler(url, init);
+  };
+  return { c: createSpracheClient(() => CFG, f as unknown as typeof fetch), calls };
+}
+
+describe("sprachStream (SSE)", () => {
+  it("stt-Ereignis kommt sofort an den Aufrufer, antwort ist das Ergebnis", async () => {
+    const { c, calls } = client(() =>
+      sse(
+        ': ping\n\nevent: stt\ndata: {"text_ein":"hallo","dauer_stt_s":1.2,"weg":"dell-7740"}\n\n' +
+          'event: antwort\ndata: {"text_aus":"hi","audio_b64":"AAAA","audio_mime":"audio/mpeg","dauer_agent_s":2,"dauer_tts_s":1,"agent":"CEO"}\n\n',
+      ),
+    );
+    const seen: string[] = [];
+    const r = await c.sprachStream(new Blob(["x"], { type: "audio/webm" }), "CEO", { onStt: (s) => seen.push(s.text_ein) });
+    expect(seen).toEqual(["hallo"]);
+    expect(r.text_aus).toBe("hi");
+    expect(r.audio_b64).toBe("AAAA");
+    expect(calls[1].url).toBe("https://x.ts.net:8443/api/sprache/stream?agent=CEO");
+  });
+
+  it("fehler-Ereignis wird SpracheError mit status und detail", async () => {
+    const { c } = client(() => sse('event: fehler\ndata: {"detail":"STT down","status":502}\n\n'));
+    await expect(c.sprachStream(new Blob(["x"]), "CEO", {})).rejects.toMatchObject({
+      status: 502,
+      message: expect.stringContaining("STT down"),
+    });
+  });
+
+  it("Stream endet ohne antwort: ehrlicher Fehler", async () => {
+    const { c } = client(() => sse('event: stt\ndata: {"text_ein":"a"}\n\n'));
+    await expect(c.sprachStream(new Blob(["x"]), "CEO", {})).rejects.toThrow(/ohne Antwort/);
+  });
+
+  it("404 (Endpunkt fehlt) bleibt als status 404 erkennbar", async () => {
+    const { c } = client(() => json(404, { detail: "Not Found" }));
+    await expect(c.sprachStream(new Blob(["x"]), "CEO", {})).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe("verlauf", () => {
+  it("GET mit seit und Bearer; liefert die rohe Liste", async () => {
+    const { c, calls } = client(() => json(200, [{ zeit: "2026-11-29T00:45:10.284Z", von: "daniel", text: "hi", kanal: "app" }]));
+    const r = (await c.verlauf("2026-11-29T00:00:00Z")) as unknown[];
+    expect(r).toHaveLength(1);
+    expect(calls[1].url).toBe("https://x.ts.net:8443/api/verlauf?seit=2026-11-29T00%3A00%3A00Z");
+    expect(calls[1].init.method).toBe("GET");
+    expect((calls[1].init.headers as Record<string, string>).Authorization).toBe("Bearer t");
+  });
+  it("ohne seit ohne Query; Fehlerstatus bleibt am Fehler (404 = Dienst alt)", async () => {
+    const { c, calls } = client(() => json(404, { detail: "nope" }));
+    await expect(c.verlauf(undefined)).rejects.toMatchObject({ status: 404 });
+    expect(calls[1].url).toBe("https://x.ts.net:8443/api/verlauf");
+  });
+});

@@ -1,0 +1,135 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { istDaniel, mergeVerlauf, normKanal, parseVerlauf, toMs, VerlaufPoller, type Eintrag } from "./verlauf";
+
+const e = (zeit: number | string, von: string, text: string, kanal = "app"): Eintrag => ({ zeit, von, text, kanal });
+
+describe("toMs", () => {
+  it("Sekunden, Millisekunden und ISO", () => {
+    expect(toMs(1_700_000_000)).toBe(1_700_000_000_000);
+    expect(toMs(1_700_000_000_000)).toBe(1_700_000_000_000);
+    expect(toMs("2026-11-29T00:00:00Z")).toBe(Date.parse("2026-11-29T00:00:00Z"));
+    expect(toMs("kaputt")).toBe(0);
+  });
+});
+
+describe("parseVerlauf", () => {
+  it("liest {zeit, von, text, kanal} als Liste oder in einem Umschlag", () => {
+    const row = { zeit: 5, von: "daniel", text: "hallo", kanal: "telegram" };
+    expect(parseVerlauf([row])).toEqual([row]);
+    expect(parseVerlauf({ eintraege: [row] })).toEqual([row]);
+    expect(parseVerlauf({ verlauf: [row] })).toEqual([row]);
+    expect(parseVerlauf({ nachrichten: [row] })).toEqual([row]);
+  });
+  it("verwirft Zeilen ohne Text oder Zeit, statt zu raten", () => {
+    expect(parseVerlauf([{ zeit: 1, von: "x" }, { text: "a" }, null, 5, { zeit: 2, von: "ceo", text: "ok" }])).toEqual([
+      { zeit: 2, von: "ceo", text: "ok", kanal: "" },
+    ]);
+  });
+  it("unbekannte Form ist eine leere Liste", () => {
+    expect(parseVerlauf({})).toEqual([]);
+    expect(parseVerlauf("x")).toEqual([]);
+  });
+});
+
+describe("istDaniel / normKanal", () => {
+  it("Daniel rechts, alles andere links", () => {
+    for (const v of ["daniel", "Daniel", "du", "user", "ich"]) expect(istDaniel(v)).toBe(true);
+    for (const v of ["ceo", "CEO", "agent", "assistent"]) expect(istDaniel(v)).toBe(false);
+  });
+  it("Kanal App oder Telegram, sonst roh", () => {
+    expect(normKanal("app")).toBe("App");
+    expect(normKanal("APP")).toBe("App");
+    expect(normKanal("telegram")).toBe("Telegram");
+    expect(normKanal("tg")).toBe("Telegram");
+    expect(normKanal("")).toBe("");
+    expect(normKanal("sms")).toBe("sms");
+  });
+});
+
+describe("mergeVerlauf", () => {
+  it("sortiert nach Zeit und entfernt exakte Doppelte", () => {
+    const m = mergeVerlauf([e(2, "ceo", "b")], [e(1, "daniel", "a"), e(2, "ceo", "b")]);
+    expect(m.map((x) => x.text)).toEqual(["a", "b"]);
+  });
+  it("ein lokal eingetragener Eintrag wird durch den Server-Eintrag ersetzt (gleicher Absender+Text, <2 min)", () => {
+    const lokal: Eintrag = { ...e(1_700_000_000, "daniel", "hallo"), lokal: true };
+    const m = mergeVerlauf([lokal], [e(1_700_000_030, "daniel", "hallo", "telegram")]);
+    expect(m).toHaveLength(1);
+    expect(m[0].lokal).toBeUndefined();
+    expect(m[0].kanal).toBe("telegram");
+  });
+  it("gleicher Text, aber viel spaeter, ist eine neue Nachricht", () => {
+    const m = mergeVerlauf([e(1_700_000_000, "daniel", "ok")], [e(1_700_001_000, "daniel", "ok")]);
+    expect(m).toHaveLength(2);
+  });
+  it("begrenzt auf die letzten 200", () => {
+    const viele = Array.from({ length: 250 }, (_, i) => e(i + 1, "ceo", `t${i}`));
+    const m = mergeVerlauf([], viele);
+    expect(m).toHaveLength(200);
+    expect(m[199].text).toBe("t249");
+  });
+});
+
+describe("VerlaufPoller", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("fragt alle 3 s mit seit=<letzte Zeit> und liefert nur Neues", async () => {
+    const calls: unknown[] = [];
+    const fetchVerlauf = vi.fn(async (seit: number | string | undefined) => {
+      calls.push(seit);
+      return calls.length === 1 ? [e(100, "daniel", "a")] : [e(101, "ceo", "b")];
+    });
+    const got: Eintrag[][] = [];
+    const p = new VerlaufPoller({ fetchVerlauf, onNeu: (x) => got.push(x), onStatus: () => undefined });
+    p.start();
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(3000);
+    p.stop();
+    expect(calls).toEqual([undefined, 100]);
+    expect(got.map((g) => g.map((x) => x.text))).toEqual([["a"], ["b"]]);
+  });
+
+  it("404: Endpunkt fehlt -> Status nicht-verfuegbar, laeuft ruhig weiter (kein Wurf)", async () => {
+    const st: string[] = [];
+    const p = new VerlaufPoller({
+      fetchVerlauf: async () => {
+        throw Object.assign(new Error("nicht da"), { status: 404 });
+      },
+      onNeu: () => undefined,
+      onStatus: (s) => st.push(s),
+    });
+    p.start();
+    await vi.advanceTimersByTimeAsync(0);
+    p.stop();
+    expect(st).toContain("fehlt");
+  });
+
+  it("Netzfehler -> Status fehler, danach Erholung -> ok", async () => {
+    let n = 0;
+    const st: string[] = [];
+    const p = new VerlaufPoller({
+      fetchVerlauf: async () => {
+        if (++n === 1) throw new Error("offline");
+        return [];
+      },
+      onNeu: () => undefined,
+      onStatus: (s) => st.push(s),
+    });
+    p.start();
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(3000);
+    p.stop();
+    expect(st).toEqual(["fehler", "ok"]);
+  });
+
+  it("stop() beendet das Abfragen", async () => {
+    const f = vi.fn(async () => []);
+    const p = new VerlaufPoller({ fetchVerlauf: f, onNeu: () => undefined, onStatus: () => undefined });
+    p.start();
+    await vi.advanceTimersByTimeAsync(0);
+    p.stop();
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(f).toHaveBeenCalledTimes(1);
+  });
+});

@@ -3,7 +3,7 @@
  * Jeder Schritt meldet sein Ergebnis sofort (onText, onReply), damit der Bildschirm nicht auf das
  * Ende wartet, und die Zeiten je Schritt werden fuer die Latenzzeile gesammelt.
  */
-import { SpracheError, type Rundlauf } from "./api";
+import { SpracheError, type Rundlauf, type SpracheAntwort } from "./api";
 import type { LiveResult } from "./liveStt";
 
 export type Quelle = "Gerät" | "Server";
@@ -22,6 +22,11 @@ export interface TurnClient {
   agentText(text: string, agent: string): Promise<{ antwort: string; dauer_agent_s?: number }>;
   tts(text: string): Promise<{ audio_b64: string; audio_mime: string; dauer_tts_s?: number }>;
   rundlauf(audio: Blob, agent: string): Promise<Rundlauf>;
+  sprachStream?(
+    audio: Blob,
+    agent: string,
+    on: { onStt?: (s: { text_ein: string; dauer_stt_s?: number; weg?: string }) => void },
+  ): Promise<SpracheAntwort>;
 }
 
 export interface TurnResult {
@@ -72,6 +77,26 @@ export async function runTurn(o: {
   } else {
     quelle = "Server";
     if (!o.audio) throw new SpracheError("Keine Aufnahme");
+    // Bevorzugt der Stream: der erkannte Text erscheint nach ca. 2 s, nicht erst mit der Antwort.
+    if (o.client.sprachStream) {
+      try {
+        const a = await o.client.sprachStream(o.audio, o.agent, {
+          onStt: (s) => {
+            text = s.text_ein.trim();
+            latenz.sttS = s.dauer_stt_s;
+            if (text) o.onText(text, "Server");
+          },
+        });
+        o.onReply(a.text_aus);
+        latenz.agentS = a.dauer_agent_s;
+        latenz.ttsS = a.dauer_tts_s;
+        latenz.gesamtMs = now() - t0;
+        return { textEin: text, textAus: a.text_aus, audio_b64: a.audio_b64, audio_mime: a.audio_mime, quelle, latenz };
+      } catch (e) {
+        // Nur "Endpunkt fehlt" faellt auf die Einzelschritte zurueck.
+        if (!(e instanceof SpracheError) || e.status !== 404) throw e;
+      }
+    }
     try {
       const r = await o.client.stt(o.audio);
       text = r.text.trim();

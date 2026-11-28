@@ -27,7 +27,7 @@ export const TILES: Tile[] = [
   { id: "dienste", label: "Dienste", glyph: "⌬", kind: "url", urls: FASSADE.dienste },
   { id: "devops", label: "DevOps", glyph: "◈", kind: "url", urls: FASSADE.devops, ampel: true },
   { id: "agenten", label: "Agenten", glyph: "◉", kind: "view", view: "agents" },
-  { id: "gespraech", label: "Gespräch", glyph: "❝", kind: "view", view: "gespraech" },
+  { id: "gespraech", label: "Chat", glyph: "❝", kind: "view", view: "gespraech" },
   { id: "dashboard", label: "Dashboard", glyph: "▦", kind: "url", urls: ["https://dashboard.agentic-movers.com/"] },
   { id: "video", label: "Videos", glyph: "▶", kind: "url", urls: ["https://video.agentic-movers.com/"] },
   { id: "einstellungen", label: "Optionen", glyph: "⚙", kind: "view", view: "settings" },

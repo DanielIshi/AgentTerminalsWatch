@@ -3,6 +3,8 @@
  * Anmeldung per POST /api/auth/login -> Token, danach Authorization: Bearer.
  * Das Passwort liegt nur in Capacitor Preferences, nie im APK.
  */
+import { readSse } from "./sse";
+
 export class SpracheError extends Error {
   constructor(message: string, public status?: number) {
     super(message);
@@ -22,6 +24,15 @@ export interface Rundlauf {
   audio_b64: string;
   audio_mime: string;
   dauer_stt_s?: number;
+  dauer_agent_s?: number;
+  dauer_tts_s?: number;
+  agent?: string;
+}
+
+export interface SpracheAntwort {
+  text_aus: string;
+  audio_b64: string;
+  audio_mime: string;
   dauer_agent_s?: number;
   dauer_tts_s?: number;
   agent?: string;
@@ -139,5 +150,43 @@ export function createSpracheClient(getConfig: () => SpracheConfig, fetchFn: typ
     };
   }
 
-  return { login, rundlauf, stt, agentText, tts };
+  /** Sprache senden mit SSE: Text (stt) sofort, danach die Antwort (antwort). */
+  async function sprachStream(
+    audio: Blob,
+    agent: string,
+    on: { onStt?: (s: { text_ein: string; dauer_stt_s?: number; weg?: string }) => void },
+  ): Promise<SpracheAntwort> {
+    const r = await postRetry(`/api/sprache/stream?agent=${encodeURIComponent(agent)}`, audio, audio.type || "application/octet-stream");
+    if (!r.body) throw new SpracheError("Stream ohne Antwort beendet (kein Body)");
+    let antwort: SpracheAntwort | null = null;
+    let fehler: SpracheError | null = null;
+    await readSse(r.body, (e) => {
+      const d = (e.data ?? {}) as Record<string, any>;
+      if (e.event === "stt") on.onStt?.({ text_ein: String(d.text_ein ?? ""), dauer_stt_s: d.dauer_stt_s, weg: d.weg });
+      else if (e.event === "antwort") antwort = d as unknown as SpracheAntwort;
+      else if (e.event === "fehler") fehler = new SpracheError(`Sprachdienst: ${d.detail ?? "Fehler"}`, typeof d.status === "number" ? d.status : undefined);
+    });
+    if (fehler) throw fehler;
+    if (!antwort) throw new SpracheError("Stream ohne Antwort beendet");
+    return antwort;
+  }
+
+  /** Verlauf des CEO-Gespraechs (rohe Liste; Parsen macht chat/verlauf.ts). */
+  async function verlauf(seit?: number | string): Promise<unknown> {
+    const send = async () => {
+      const base = normalizeBaseUrl(getConfig().baseUrl);
+      const t = token ?? (await login());
+      const q = seit === undefined ? "" : `?seit=${encodeURIComponent(String(seit))}`;
+      return fetchFn(`${base}/api/verlauf${q}`, { method: "GET", headers: { Authorization: `Bearer ${t}` } });
+    };
+    let r = await send();
+    if (r.status === 401) {
+      token = null;
+      r = await send();
+    }
+    if (!r.ok) throw new SpracheError(`Sprachdienst ${r.status}: ${await detail(r)}`, r.status);
+    return r.json();
+  }
+
+  return { login, rundlauf, stt, agentText, tts, sprachStream, verlauf };
 }

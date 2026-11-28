@@ -37,7 +37,7 @@ git fetch -q origin
 BRANCH="$(git rev-parse --abbrev-ref HEAD)"
 [ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "FEHLER: Baum nicht sauber, erst committen" >&2; exit 1; }
 COMMIT="$(git rev-parse --short=7 HEAD)"
-git merge-base --is-ancestor HEAD "origin/$BRANCH" || { echo "FEHLER: $COMMIT ist nicht gepusht (origin/$BRANCH)" >&2; exit 1; }
+[ -n "$(git branch -r --contains HEAD)" ] || { echo "FEHLER: $COMMIT ist nicht gepusht (auf keinem origin-Zweig)" >&2; exit 1; }
 VCODE="$(git rev-list --count HEAD)"
 echo "== Release $COMMIT (versionCode $VCODE) =="
 

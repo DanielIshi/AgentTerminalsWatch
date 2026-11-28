@@ -10,6 +10,10 @@ import VoiceScreen, { type VoiceState } from "./voice/VoiceScreen";
 import { pickEmbeddable, resolveTileUrls, type Tile } from "./home/tiles";
 import { APP_BUILT, APP_COMMIT } from "./buildInfo";
 import { useOta } from "./ota/useOta";
+import ChatView from "./chat/ChatView";
+import { useCeoFeed, useSpracheClient } from "./chat/useCeoFeed";
+import { Vorleser, type TtsAudio } from "./chat/vorleser";
+import { base64ToBlob } from "./voice/recorder";
 import "./voice/voice.css";
 import "./Root.css";
 
@@ -17,12 +21,47 @@ type View = { id: "home" } | { id: "agents" } | { id: "gespraech" } | { id: "inf
 
 const IDLE: VoiceState = { phase: "idle", level: 0, busy: false, textIn: "", textOut: "", agent: "CEO" };
 
+const VORLESEN_KEY = "atw.vorlesen";
+function readVorlesen(): boolean {
+  try {
+    return localStorage.getItem(VORLESEN_KEY) !== "0"; // Vorgabe: an
+  } catch {
+    return true;
+  }
+}
+
+/** Spielt ein TTS-Stueck ab und kehrt am Ende zurueck; Fehler (z.B. blockierte Wiedergabe) werden geworfen. */
+function playTts(ref: { current: HTMLAudioElement | null }, a: TtsAudio): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(base64ToBlob(a.audio_b64, a.audio_mime || "audio/mpeg"));
+    const el = new Audio(url);
+    ref.current = el;
+    const done = () => {
+      URL.revokeObjectURL(url);
+      if (ref.current === el) ref.current = null;
+    };
+    el.onended = () => {
+      done();
+      resolve();
+    };
+    el.onerror = () => {
+      done();
+      reject(new Error("Vorlesen: Audio nicht abspielbar"));
+    };
+    el.play().catch((e) => {
+      done();
+      reject(new Error(`Vorlesen blockiert: ${e?.message ?? e}`));
+    });
+  });
+}
+
 const NAV: { id: string; label: string; glyph: string }[] = [
   { id: "home", label: "Start", glyph: "⌂" },
   { id: "agents", label: "Agenten", glyph: "◉" },
-  { id: "gespraech", label: "Gespräch", glyph: "❝" },
+  { id: "gespraech", label: "Chat", glyph: "❝" },
   { id: "settings", label: "Einstellungen", glyph: "⚙" },
   { id: "info", label: "Info", glyph: "ⓘ" },
+  { id: "vorlesen", label: "Vorlesen", glyph: "🔊" },
 ];
 
 function useCompact(): boolean {
@@ -49,6 +88,65 @@ export default function Root() {
   const ota = useOta(useCallback(() => voiceRef.current.busy, []));
   const swipeY = useRef<number | null>(null);
 
+  // --- CEO-Nachrichten automatisch vorlesen ---
+  const client = useSpracheClient();
+  const clientRef = useRef(client);
+  clientRef.current = client;
+  const [vorlesen, setVorlesen] = useState(readVorlesen);
+  const vorlesenRef = useRef(vorlesen);
+  vorlesenRef.current = vorlesen;
+  const ttsAudio = useRef<HTMLAudioElement | null>(null);
+  const vorleserRef = useRef<Vorleser | null>(null);
+  if (!vorleserRef.current) {
+    vorleserRef.current = new Vorleser({
+      tts: async (t) => {
+        const c = clientRef.current;
+        if (!c) throw new Error("Vorlesen: keine Zugangsdaten");
+        return c.tts(t);
+      },
+      play: (a) => playTts(ttsAudio, a),
+      // Nicht vorlesen, solange Daniel spricht/aufnimmt oder eine eigene Antwort laeuft; danach nachholen.
+      isBusy: () => ["recording", "sending", "playing"].includes(voiceRef.current.phase),
+      enabled: () => vorlesenRef.current,
+    });
+  }
+  const vorleser = vorleserRef.current;
+  const feed = useCeoFeed(client, (e) => vorleser.enqueue(e.text));
+  const [vorleseFehler, setVorleseFehler] = useState("");
+
+  // Die Antwort auf Daniels eigene Frage kommt schon per Rundlauf: nicht noch einmal vorlesen.
+  useEffect(() => {
+    if (voice.textOut) vorleser.noteSpoken(voice.textOut);
+  }, [voice.textOut, vorleser]);
+  // Gespraech vorbei: Aufgeschobenes nachholen.
+  useEffect(() => {
+    if (voice.phase === "idle") void vorleser.drain().then(() => setVorleseFehler(vorleser.lastError));
+  }, [voice.phase, vorleser]);
+  useEffect(() => {
+    try {
+      localStorage.setItem(VORLESEN_KEY, vorlesen ? "1" : "0");
+    } catch {
+      /* ohne Speicher bleibt es pro Sitzung */
+    }
+    if (vorlesen) void vorleser.drain();
+    else {
+      vorleser.clear();
+      ttsAudio.current?.pause();
+      ttsAudio.current?.dispatchEvent(new Event("ended"));
+    }
+  }, [vorlesen, vorleser]);
+  // App im Hintergrund: nichts mehr vorlesen (kein Mikrofon-/Audio-Konflikt mit Telegram).
+  useEffect(() => {
+    const onVis = () => {
+      if (!document.hidden) return;
+      vorleser.clear();
+      ttsAudio.current?.pause();
+      ttsAudio.current?.dispatchEvent(new Event("ended"));
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, [vorleser]);
+
   const onState = useCallback((s: VoiceState) => setVoice(s), []);
 
   const openTile = useCallback((t: Tile) => {
@@ -66,7 +164,9 @@ export default function Root() {
 
   const navigate = (id: string) => {
     setNavOpen(false);
-    if (id === "settings") {
+    if (id === "vorlesen") {
+      setVorlesen((v) => !v);
+    } else if (id === "settings") {
       setView({ id: "home" });
       setSettingsSignal((n) => n + 1);
     } else if (id === "home" || id === "agents" || id === "gespraech" || id === "info") {
@@ -91,8 +191,8 @@ export default function Root() {
         {!home && (
           <section className="ov" aria-label={view.id === "url" ? view.title : view.id}>
             {view.id === "agents" && <div className="ov-body ov-dark"><App /></div>}
-            {view.id === "gespraech" && <Gespraech v={voice} />}
-            {view.id === "info" && <Info ota={ota} />}
+            {view.id === "gespraech" && <div className="ov-body"><ChatView client={client} feed={feed} agent={voice.agent} /></div>}
+            {view.id === "info" && <Info ota={ota} vorlesen={vorlesen} vorleseFehler={vorleseFehler} />}
             {view.id === "url" && <UrlView title={view.title} urls={view.urls} />}
             <MiniOrb v={voice} onTap={() => setView({ id: "home" })} />
           </section>
@@ -113,9 +213,16 @@ export default function Root() {
       )}
       <nav className="nav" aria-label="Menü" data-open={!compact || navOpen}>
         {NAV.map((n) => (
-          <button key={n.id} className="nav-i" aria-current={current === n.id} onClick={() => navigate(n.id)}>
-            <span className="nav-g" aria-hidden="true">{n.glyph}</span>
-            <span className="nav-l">{n.label}</span>
+          <button
+            key={n.id}
+            className="nav-i"
+            aria-current={current === n.id}
+            aria-pressed={n.id === "vorlesen" ? vorlesen : undefined}
+            aria-label={n.id === "vorlesen" ? (vorlesen ? "Vorlesen an, ausschalten" : "Vorlesen aus, einschalten") : undefined}
+            onClick={() => navigate(n.id)}
+          >
+            <span className="nav-g" aria-hidden="true">{n.id === "vorlesen" ? (vorlesen ? "🔊" : "🔇") : n.glyph}</span>
+            <span className="nav-l">{n.id === "vorlesen" ? (vorlesen ? "Vorlesen an" : "Vorlesen aus") : n.label}</span>
           </button>
         ))}
         <span className="nav-build" title={APP_BUILT}>build {APP_COMMIT}</span>
@@ -133,24 +240,14 @@ function MiniOrb({ v, onTap }: { v: VoiceState; onTap: () => void }) {
   );
 }
 
-function Gespraech({ v }: { v: VoiceState }) {
-  return (
-    <div className="ov-body ov-text">
-      <h2>Gespräch</h2>
-      {!v.textIn && !v.textOut && <p className="mu">Noch nichts gesprochen.</p>}
-      {v.textIn && <p><b>Du:</b> {v.textIn}</p>}
-      {v.textOut && <p><b>{v.agent}:</b> {v.textOut}</p>}
-    </div>
-  );
-}
-
-function Info({ ota }: { ota: ReturnType<typeof useOta> }) {
+function Info({ ota, vorlesen, vorleseFehler }: { ota: ReturnType<typeof useOta>; vorlesen: boolean; vorleseFehler: string }) {
   return (
     <div className="ov-body ov-text">
       <h2>Info</h2>
       <dl>
         <dt>Commit</dt><dd data-testid="commit">{APP_COMMIT}</dd>
         <dt>Gebaut</dt><dd>{APP_BUILT || "—"}</dd>
+        <dt>Vorlesen</dt><dd>{vorlesen ? "an" : "aus"}{vorleseFehler ? ` (letzter Fehler: ${vorleseFehler})` : ""}</dd>
         <dt>Hülle</dt><dd>{ota.native ? "App (Live-Update aktiv)" : "Browser"}</dd>
         {ota.native && <><dt>Live-Update</dt><dd>{ota.last || "—"}{ota.pending ? ` (geladen: ${ota.pending})` : ""}</dd></>}
       </dl>
