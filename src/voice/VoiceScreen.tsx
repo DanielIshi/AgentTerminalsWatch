@@ -73,6 +73,8 @@ function VoiceInner({ settingsSignal = 0, onState, onTile }: VoiceScreenProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const timerRef = useRef<number | null>(null);
   const holdStart = useRef(0);
+  const pressing = useRef(false); // Finger liegt auf der Entitaet
+  const pressWasFreihand = useRef(false);
   const freihandRef = useRef(false);
   const phaseRef = useRef<Phase>("idle");
   phaseRef.current = phase;
@@ -251,12 +253,17 @@ function VoiceInner({ settingsSignal = 0, onState, onTile }: VoiceScreenProps) {
 
   // --- Halten zum Sprechen ---
   const holdDown = async (ev: React.PointerEvent) => {
-    if (settings.mode !== "hold" || phaseRef.current === "sending") return;
+    if (phaseRef.current === "sending") return;
     (ev.currentTarget as HTMLElement).setPointerCapture?.(ev.pointerId);
     audioRef.current?.pause(); // Barge-in: Antwort unterbrechen
     setError("");
     try {
       const mic = await ensureMic();
+      // Finger schon wieder oben (Tipp): nicht mehr aufnehmen, Mikrofon sofort frei.
+      if (!pressing.current) {
+        micSession.release();
+        return;
+      }
       mic.start();
       holdStart.current = Date.now();
       setPhase("recording");
@@ -269,7 +276,7 @@ function VoiceInner({ settingsSignal = 0, onState, onTile }: VoiceScreenProps) {
   };
 
   const holdUp = async () => {
-    if (settings.mode !== "hold" || phaseRef.current !== "recording") return;
+    if (phaseRef.current !== "recording") return;
     stopTimer();
     setLevel(0);
     const mic = micSession.current;
@@ -289,6 +296,42 @@ function VoiceInner({ settingsSignal = 0, onState, onTile }: VoiceScreenProps) {
       setError(String((e as Error).message ?? e));
       setPhase("idle");
     }
+  };
+
+  // --- Die Entitaet: Tipp schaltet Freihand an/aus, langes Druecken (>= 350 ms) ist Halten-zum-Sprechen ---
+  const orbDown = async (ev: React.PointerEvent) => {
+    pressing.current = true;
+    holdStart.current = Date.now();
+    if (freihandRef.current) {
+      pressWasFreihand.current = true; // laeuft Freihand, ist jede Beruehrung ein Ausschalten
+      return;
+    }
+    pressWasFreihand.current = false;
+    await holdDown(ev);
+  };
+  const orbUp = async () => {
+    const wasPressing = pressing.current;
+    pressing.current = false;
+    if (!wasPressing) return;
+    if (pressWasFreihand.current) {
+      pressWasFreihand.current = false;
+      await toggleFreihand();
+      return;
+    }
+    const kurz = Date.now() - holdStart.current < MIN_HOLD_MS;
+    if (phaseRef.current === "recording") {
+      if (!kurz) return void (await holdUp());
+      // Tipp: die Kurzaufnahme verwerfen (Mikrofon frei), dann Freihand an
+      stopTimer();
+      setLevel(0);
+      micSession.current?.cancel();
+      void abortLive();
+      setPhase("idle");
+    } else if (phaseRef.current !== "idle" && phaseRef.current !== "playing") {
+      return; // sending o.ae.: Tipp ignorieren
+    }
+    setInfo("");
+    await toggleFreihand();
   };
 
   // --- Freihand ---
@@ -405,10 +448,10 @@ function VoiceInner({ settingsSignal = 0, onState, onTile }: VoiceScreenProps) {
     );
   }
 
-  const holdMode = settings.mode === "hold";
-  const bigLabel = holdMode
-    ? phase === "recording" ? "Loslassen zum Senden" : "Halten zum Sprechen"
-    : freihandAktiv ? "Freihand beenden" : "Freihand starten";
+  // Hoert die App zu? Freihand an, oder gerade eine Aufnahme/Antwort. Sonst ist das Mikrofon frei.
+  const listening = freihandAktiv || phase !== "idle";
+  const statusText = !listening ? "Hört nicht zu" : PHASE_TEXT[phase];
+  const orbLabel = freihandAktiv ? "Tippen: Freihand aus" : phase === "recording" ? "Loslassen zum Senden" : "Tippen: Freihand an · Halten: sprechen";
 
   return (
     <div className="vs vs-home">
@@ -418,16 +461,18 @@ function VoiceInner({ settingsSignal = 0, onState, onTile }: VoiceScreenProps) {
         agent={settings.agent}
         agents={AGENTEN.map((a) => ({ id: a.id, label: a.label }))}
         onAgent={setAgent}
-        holdMode={holdMode}
-        onMode={(hold) => setMode(hold ? "hold" : "hands-free")}
-        statusText={PHASE_TEXT[phase]}
-        orbLabel={bigLabel}
+        listening={listening}
+        statusText={statusText}
+        orbLabel={orbLabel}
         orbDisabled={phase === "sending"}
-        orbHandlers={
-          holdMode
-            ? { onPointerDown: holdDown, onPointerUp: holdUp, onPointerCancel: holdUp }
-            : { onClick: toggleFreihand }
-        }
+        orbHandlers={{
+          onPointerDown: orbDown,
+          onPointerUp: orbUp,
+          onPointerCancel: orbUp,
+          onClick: (e) => {
+            if (e.detail === 0) void toggleFreihand(); // Tastatur/Screenreader
+          },
+        }}
         textIn={textIn}
         textOut={textOut}
         liveText={liveText}

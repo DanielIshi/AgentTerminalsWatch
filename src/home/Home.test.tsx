@@ -12,7 +12,7 @@ afterEach(() => {
 
 const base: HomeProps = {
   phase: "idle", level: 0, agent: "CEO", agents: [{ id: "CEO", label: "CEO" }], onAgent: () => undefined,
-  holdMode: true, onMode: () => undefined, statusText: "Bereit", orbLabel: "Halten zum Sprechen", orbDisabled: false,
+  listening: true, statusText: "Bereit", orbLabel: "Tippen: Freihand an", orbDisabled: false,
   orbHandlers: {}, textIn: "", textOut: "", liveText: "", latencyLine: "", quelle: "", error: "", info: "", onTile: () => undefined,
 };
 
@@ -39,7 +39,7 @@ describe("Home: Transkript und Latenz", () => {
   it("ohne Text zeigt es den Hinweis, bei Fehler den Fehler (und weiter den Text)", () => {
     const { rerender } = render(<Home {...base} />);
     expect(screen.queryByTestId("du-text")).toBeNull();
-    expect(screen.getByText("Halten zum Sprechen", { selector: ".home-hint" })).toBeTruthy();
+    expect(screen.getByText("Tippen: Freihand an", { selector: ".home-hint" })).toBeTruthy();
     rerender(<Home {...base} textIn="x" quelle="Server" error="Sprachausgabe: kaputt" />);
     expect(screen.getByText("Sprachausgabe: kaputt")).toBeTruthy();
     expect(screen.getByTestId("du-text").textContent).toContain("x");

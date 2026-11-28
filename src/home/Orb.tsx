@@ -43,10 +43,10 @@ export function effectiveLevel(phase: OrbPhase, level: number, t: number): numbe
   }
 }
 
-export default function Orb({ phase, level }: { phase: OrbPhase; level: number }) {
+export default function Orb({ phase, level, dim = false }: { phase: OrbPhase; level: number; dim?: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const live = useRef({ phase, level });
-  live.current = { phase, level };
+  const live = useRef({ phase, level, dim });
+  live.current = { phase, level, dim };
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -72,7 +72,7 @@ export default function Orb({ phase, level }: { phase: OrbPhase; level: number }
       if (ms - last < 33) return; // ~30 fps, schont Uhr und Akku
       last = ms;
       const t = ms / 1000;
-      const { phase: ph, level: lv } = live.current;
+      const { phase: ph, level: lv, dim: dm } = live.current;
       const target = effectiveLevel(ph, lv, t);
       smooth += (target - smooth) * 0.25;
       const hue = HUE[ph];
@@ -83,6 +83,8 @@ export default function Orb({ phase, level }: { phase: OrbPhase; level: number }
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
+      // Hoert nicht zu: gedimmt und ruhig, damit man den Zustand sofort sieht.
+      ctx.globalAlpha = dm ? 0.32 : 1;
 
       // Hintergrundschein
       const bg = ctx.createRadialGradient(cx, cy, 0, cx, cy, S * 0.55);

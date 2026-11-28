@@ -15,8 +15,8 @@ export interface HomeProps {
   agent: string;
   agents: { id: string; label: string }[];
   onAgent: (id: string) => void;
-  holdMode: boolean;
-  onMode: (hold: boolean) => void;
+  /** Freihand an oder Aufnahme laeuft; sonst hoert die App nicht zu und das Mikrofon ist frei. */
+  listening: boolean;
   statusText: string;
   orbLabel: string;
   orbDisabled: boolean;
@@ -115,14 +115,17 @@ export default function Home(p: HomeProps) {
             ))}
           </select>
         </span>
-        <span className="home-modes" role="group" aria-label="Modus">
-          <button aria-pressed={p.holdMode} onClick={() => p.onMode(true)}>Halten</button>
-          <button aria-pressed={!p.holdMode} onClick={() => p.onMode(false)}>Freihand</button>
+        <span className="home-listen" data-on={p.listening ? "1" : undefined} data-testid="listen-state">
+          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+            <path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0M12 17v4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+            {!p.listening && <path d="M4 4l16 16" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />}
+          </svg>
+          {p.listening ? "hört zu" : "hört nicht zu"}
         </span>
       </header>
 
-      <div className="stage" onPointerDown={onDown} onPointerUp={onUp} onPointerCancel={() => (swipe.current = null)}>
-        <Orb phase={p.phase} level={p.level} />
+      <div className="stage" data-listening={p.listening ? "1" : undefined} onPointerDown={onDown} onPointerUp={onUp} onPointerCancel={() => (swipe.current = null)}>
+        <Orb phase={p.phase} level={p.level} dim={!p.listening} />
         <div className="field">
           <button
             className="orb-hit"
@@ -132,6 +135,15 @@ export default function Home(p: HomeProps) {
             onContextMenu={(e) => e.preventDefault()}
             {...p.orbHandlers}
           />
+          {!p.listening && (
+            <div className="orb-off" aria-hidden="true" data-testid="orb-off">
+              <svg viewBox="0 0 24 24">
+                <path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0M12 17v4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+                <path d="M4 4l16 16" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+              </svg>
+              <span>hört nicht zu</span>
+            </div>
+          )}
           <div className="tiles" key={cur} data-dir={dir}>
             {pages[cur].map((t, i) => (
               <button
