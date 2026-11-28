@@ -53,3 +53,12 @@ export async function fetchAmpel(url: string, f: typeof fetch = fetch): Promise<
     return "grau";
   }
 }
+
+/** Probiert die Adressen der Reihe nach; die erste, die antwortet, zaehlt. Keine erreichbar -> grau. */
+export async function fetchAmpelFirst(urls: string[], f: typeof fetch = fetch): Promise<Ampel> {
+  for (const u of urls) {
+    const a = await fetchAmpel(u, f);
+    if (a !== "grau") return a;
+  }
+  return "grau";
+}

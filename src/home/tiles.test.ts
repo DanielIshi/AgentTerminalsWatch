@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { capacityFor, FASSADE, paginate, ringPositions, TILES, resolveTileUrl } from "./tiles";
+import { capacityFor, FASSADE, isAllowedUrl, paginate, ringPositions, TILES, resolveTileUrls, pickEmbeddable } from "./tiles";
 
 describe("capacityFor", () => {
   it("Uhr (384x384) bekommt 4 Kacheln je Seite", () => {
@@ -68,7 +68,7 @@ describe("TILES", () => {
   it("enthaelt die Kachel Dienste (Fassade gpu-server-1) mit URL", () => {
     const t = TILES.find((x) => x.id === "dienste");
     expect(t?.label).toBe("Dienste");
-    expect(t?.url).toMatch(/local-ai/);
+    expect(t?.urls?.join(" ")).toMatch(/local-ai/);
     expect(t?.kind).toBe("url");
   });
   it("Dienste und DevOps sind die ersten zwei, DevOps traegt die Ampel", () => {
@@ -76,12 +76,16 @@ describe("TILES", () => {
     expect(TILES[1].id).toBe("devops");
     expect(TILES[1].ampel).toBe(true);
   });
-  it("alle URLs kommen aus der Config und sind https", () => {
+  it("alle URLs kommen aus der Config und sind erlaubt; Tailscale steht vor local-ai", () => {
     for (const t of TILES.filter((x) => x.kind === "url")) {
-      expect(new URL(t.url!).protocol).toBe("https:");
+      expect(t.urls!.length).toBeGreaterThan(0);
+      for (const u of t.urls!) expect(isAllowedUrl(u)).toBe(true);
     }
-    expect(TILES[0].url).toBe(FASSADE.dienste);
-    expect(FASSADE.status).toMatch(/\/api\/dienste$/);
+    expect(TILES[0].urls).toEqual(FASSADE.dienste);
+    expect(FASSADE.dienste[0]).toBe("http://100.110.77.80:8940/");
+    expect(FASSADE.dienste[1]).toBe("https://local-ai.agentic-movers.com/");
+    expect(FASSADE.devops[0]).toBe("http://100.110.77.80:8940/devops/");
+    expect(FASSADE.status[0]).toBe("http://100.110.77.80:8940/api/dienste");
   });
   it("Ids sind eindeutig", () => {
     const ids = TILES.map((t) => t.id);
@@ -92,13 +96,32 @@ describe("TILES", () => {
   });
 });
 
-describe("resolveTileUrl", () => {
-  it("nimmt eine konfigurierte URL, sonst den Vorgabewert", () => {
-    expect(resolveTileUrl("dienste", { dienste: "https://x.example/" })).toBe("https://x.example/");
-    expect(resolveTileUrl("dienste", {})).toBe(FASSADE.dienste);
+describe("isAllowedUrl / resolveTileUrls", () => {
+  it("https immer; http nur Tailscale (100.64-127.x) und localhost", () => {
+    expect(isAllowedUrl("https://x.example/")).toBe(true);
+    expect(isAllowedUrl("http://100.110.77.80:8940/")).toBe(true);
+    expect(isAllowedUrl("http://localhost:8/")).toBe(true);
+    expect(isAllowedUrl("http://x.example/")).toBe(false);
+    expect(isAllowedUrl("http://100.200.1.1/")).toBe(false);
+    expect(isAllowedUrl("javascript:alert(1)")).toBe(false);
+    expect(isAllowedUrl("kein url")).toBe(false);
   });
-  it("lehnt Nicht-https und Skript-URLs ab", () => {
-    expect(() => resolveTileUrl("dienste", { dienste: "javascript:alert(1)" })).toThrow();
-    expect(() => resolveTileUrl("dienste", { dienste: "http://x.example/" })).toThrow();
+  it("liefert die Liste in Vorrangreihenfolge, ein Override ersetzt sie", () => {
+    expect(resolveTileUrls("dienste")).toEqual(FASSADE.dienste);
+    expect(resolveTileUrls("dienste", { dienste: ["https://x.example/"] })).toEqual(["https://x.example/"]);
+  });
+  it("verwirft unerlaubte Eintraege; nichts Erlaubtes ist ein Fehler", () => {
+    expect(resolveTileUrls("dienste", { dienste: ["http://evil.example/", "https://ok.example/"] })).toEqual(["https://ok.example/"]);
+    expect(() => resolveTileUrls("dienste", { dienste: ["javascript:1"] })).toThrow();
+  });
+});
+
+describe("pickEmbeddable", () => {
+  it("https-Seite nimmt die erste https-Adresse, bei nur http nichts (dann externer Link)", () => {
+    expect(pickEmbeddable(FASSADE.dienste, true)).toBe("https://local-ai.agentic-movers.com/");
+    expect(pickEmbeddable(["http://100.110.77.80:8940/"], true)).toBeUndefined();
+  });
+  it("http-Seite nimmt die erste Adresse (Tailscale)", () => {
+    expect(pickEmbeddable(FASSADE.dienste, false)).toBe("http://100.110.77.80:8940/");
   });
 });

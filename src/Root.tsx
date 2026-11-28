@@ -7,13 +7,13 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import App from "./App";
 import VoiceScreen, { type VoiceState } from "./voice/VoiceScreen";
-import { resolveTileUrl, type Tile } from "./home/tiles";
+import { pickEmbeddable, resolveTileUrls, type Tile } from "./home/tiles";
 import { APP_BUILT, APP_COMMIT } from "./buildInfo";
 import { useOta } from "./ota/useOta";
 import "./voice/voice.css";
 import "./Root.css";
 
-type View = { id: "home" } | { id: "agents" } | { id: "gespraech" } | { id: "info" } | { id: "url"; title: string; url: string };
+type View = { id: "home" } | { id: "agents" } | { id: "gespraech" } | { id: "info" } | { id: "url"; title: string; urls: string[] };
 
 const IDLE: VoiceState = { phase: "idle", level: 0, busy: false, textIn: "", textOut: "", agent: "CEO" };
 
@@ -54,7 +54,7 @@ export default function Root() {
   const openTile = useCallback((t: Tile) => {
     if (t.kind === "url") {
       try {
-        setView({ id: "url", title: t.label, url: resolveTileUrl(t.id, {}) });
+        setView({ id: "url", title: t.label, urls: resolveTileUrls(t.id) });
       } catch (e) {
         console.error(e);
       }
@@ -93,7 +93,7 @@ export default function Root() {
             {view.id === "agents" && <div className="ov-body ov-dark"><App /></div>}
             {view.id === "gespraech" && <Gespraech v={voice} />}
             {view.id === "info" && <Info ota={ota} />}
-            {view.id === "url" && <UrlView title={view.title} url={view.url} />}
+            {view.id === "url" && <UrlView title={view.title} urls={view.urls} />}
             <MiniOrb v={voice} onTap={() => setView({ id: "home" })} />
           </section>
         )}
@@ -158,14 +158,26 @@ function Info({ ota }: { ota: ReturnType<typeof useOta> }) {
   );
 }
 
-function UrlView({ title, url }: { title: string; url: string }) {
+function UrlView({ title, urls }: { title: string; urls: string[] }) {
+  // Eine https-Seite (APK, Web) darf keine http-Adresse einbetten (Mixed Content): die wird
+  // als Link zum externen Oeffnen angeboten, eingebettet wird die erste passende.
+  const secure = typeof location !== "undefined" && location.protocol === "https:";
+  const embed = pickEmbeddable(urls, secure);
   return (
     <div className="ov-body ov-url">
       <div className="ov-bar">
         <b>{title}</b>
-        <a href={url} target="_blank" rel="noreferrer">extern öffnen</a>
+        <span className="ov-links">
+          {urls.map((u) => (
+            <a key={u} href={u} target="_blank" rel="noreferrer">{new URL(u).host}</a>
+          ))}
+        </span>
       </div>
-      <iframe title={title} src={url} referrerPolicy="no-referrer" />
+      {embed ? (
+        <iframe title={title} src={embed} referrerPolicy="no-referrer" />
+      ) : (
+        <p className="ov-text mu">Diese Ansicht lässt sich hier nicht einbetten. Oben die Adresse direkt öffnen.</p>
+      )}
     </div>
   );
 }

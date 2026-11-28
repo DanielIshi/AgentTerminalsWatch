@@ -14,7 +14,8 @@
 .ov-text .mu { color: #7f9bb5; }
 .ov-url { display: flex; flex-direction: column; }
 .ov-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid rgba(79, 216, 255, .18); font-family: system-ui, sans-serif; }
-.ov-bar a { color: #4fd8ff; font-size: 14px; }
+.ov-links { display: flex; gap: 12px; flex-wrap: wrap; justify-content: flex-end; }
+.ov-bar a { color: #4fd8ff; font-size: 13px; }
 .ov-url iframe { flex: 1; width: 100%; border: 0; background: #fff; }
 
 .mini-orb { position: absolute; right: 14px; bottom: 14px; width: 52px; height: 52px; border-radius: 50%; border: 1px solid rgba(79, 216, 255, .4);

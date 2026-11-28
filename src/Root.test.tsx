@@ -48,6 +48,6 @@ describe("Root", () => {
     await screen.findByRole("button", { name: /Halten zum Sprechen/ });
     fireEvent.click(screen.getByRole("button", { name: "Dienste" }));
     const frame = (await screen.findByTitle("Dienste")) as HTMLIFrameElement;
-    expect(frame.src).toMatch(/^https:\/\/local-ai\./);
+    expect(frame.src).toBe("http://100.110.77.80:8940/"); // jsdom laeuft auf http: Tailscale-Adresse hat Vorrang
   });
 });

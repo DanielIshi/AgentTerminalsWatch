@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { fetchAmpel, parseAmpel } from "./ampel";
+import { fetchAmpel, fetchAmpelFirst, parseAmpel } from "./ampel";
 
 describe("parseAmpel", () => {
   it("liest ein Gesamtfeld", () => {
@@ -38,5 +38,25 @@ describe("fetchAmpel", () => {
   it("liefert die Ampel der Antwort", async () => {
     const f = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ ampel: "gelb" }) });
     expect(await fetchAmpel("https://x/api/dienste", f as any)).toBe("gelb");
+  });
+});
+
+describe("fetchAmpelFirst", () => {
+  it("erste Adresse nicht erreichbar -> zweite zaehlt", async () => {
+    const f = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError("blocked"))
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ ampel: "rot" }) });
+    expect(await fetchAmpelFirst(["http://a/", "https://b/"], f as any)).toBe("rot");
+    expect(f).toHaveBeenCalledTimes(2);
+  });
+  it("erste antwortet -> die zweite wird nicht gefragt", async () => {
+    const f = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ ampel: "gruen" }) });
+    expect(await fetchAmpelFirst(["http://a/", "https://b/"], f as any)).toBe("gruen");
+    expect(f).toHaveBeenCalledTimes(1);
+  });
+  it("keine erreichbar -> grau, kein Fehler", async () => {
+    const f = vi.fn().mockRejectedValue(new TypeError("x"));
+    expect(await fetchAmpelFirst(["http://a/", "https://b/"], f as any)).toBe("grau");
   });
 });

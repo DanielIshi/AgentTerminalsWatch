@@ -14,7 +14,11 @@ const config: CapacitorConfig = {
       resetWhenUpdate: true,
     },
   },
+  // Fassade im Tailscale-Netz laeuft ueber http (GH#4949): die https-WebView braucht dafuer Mixed Content
+  // und Cleartext. Nativ, wirkt erst mit der naechsten APK, nicht per OTA.
+  android: { allowMixedContent: true },
   server: {
+    cleartext: true,
     // For development: point to the local API server.
     // Remove or override for production APK.
     androidScheme: "https",

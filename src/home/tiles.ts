@@ -14,22 +14,22 @@ export interface Tile {
   kind: TileKind;
   /** Ziel bei kind "view": Id der Ansicht im Root. */
   view?: string;
-  /** Vorgabe-URL bei kind "url". */
-  url?: string;
+  /** Adressen bei kind "url", Vorrang in Reihenfolge (Tailscale zuerst). */
+  urls?: string[];
   /** Zeigt die Gesamtampel der Fassade als Farbpunkt. */
   ampel?: boolean;
 }
 
 // GH#4949: Adressen der Fassade stehen in src/config/fassade.json (eine Stelle).
-export const FASSADE = fassade as { dienste: string; devops: string; status: string };
+export const FASSADE = fassade as { dienste: string[]; devops: string[]; status: string[] };
 
 export const TILES: Tile[] = [
-  { id: "dienste", label: "Dienste", glyph: "⌬", kind: "url", url: FASSADE.dienste },
-  { id: "devops", label: "DevOps", glyph: "◈", kind: "url", url: FASSADE.devops, ampel: true },
+  { id: "dienste", label: "Dienste", glyph: "⌬", kind: "url", urls: FASSADE.dienste },
+  { id: "devops", label: "DevOps", glyph: "◈", kind: "url", urls: FASSADE.devops, ampel: true },
   { id: "agenten", label: "Agenten", glyph: "◉", kind: "view", view: "agents" },
   { id: "gespraech", label: "Gespräch", glyph: "❝", kind: "view", view: "gespraech" },
-  { id: "dashboard", label: "Dashboard", glyph: "▦", kind: "url", url: "https://dashboard.agentic-movers.com/" },
-  { id: "video", label: "Videos", glyph: "▶", kind: "url", url: "https://video.agentic-movers.com/" },
+  { id: "dashboard", label: "Dashboard", glyph: "▦", kind: "url", urls: ["https://dashboard.agentic-movers.com/"] },
+  { id: "video", label: "Videos", glyph: "▶", kind: "url", urls: ["https://video.agentic-movers.com/"] },
   { id: "einstellungen", label: "Optionen", glyph: "⚙", kind: "view", view: "settings" },
   { id: "info", label: "Info", glyph: "ⓘ", kind: "view", view: "info" },
 ];
@@ -60,11 +60,30 @@ export function ringPositions(n: number, radius: number): { x: number; y: number
   });
 }
 
-export function resolveTileUrl(id: string, overrides: Record<string, string>): string {
+/** http ist nur im Tailscale-Netz (100.64.0.0/10) und auf localhost erlaubt, sonst nur https. */
+export function isAllowedUrl(raw: string): boolean {
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (u.protocol === "https:") return true;
+  if (u.protocol !== "http:") return false;
+  const m = /^100\.(\d+)\.\d+\.\d+$/.exec(u.hostname);
+  return u.hostname === "localhost" || u.hostname === "127.0.0.1" || (!!m && +m[1] >= 64 && +m[1] <= 127);
+}
+
+/** Erlaubte Adressen einer Kachel, in Vorrangreihenfolge; ein Override ersetzt die Liste. */
+export function resolveTileUrls(id: string, overrides: Record<string, string[]> = {}): string[] {
   const tile = TILES.find((t) => t.id === id);
-  const raw = overrides[id] || tile?.url;
-  if (!raw) throw new Error(`Kachel ${id} hat keine URL`);
-  const u = new URL(raw);
-  if (u.protocol !== "https:") throw new Error(`Nur https erlaubt: ${raw}`);
-  return u.toString();
+  const raw = overrides[id] ?? tile?.urls ?? [];
+  const ok = raw.filter(isAllowedUrl).map((r) => new URL(r).toString());
+  if (!ok.length) throw new Error(`Kachel ${id} hat keine erlaubte URL`);
+  return ok;
+}
+
+/** Welche Adresse darf eingebettet werden? Eine https-Seite bettet kein http ein (Mixed Content). */
+export function pickEmbeddable(urls: string[], secure: boolean): string | undefined {
+  return urls.find((u) => !(secure && u.startsWith("http:")));
 }

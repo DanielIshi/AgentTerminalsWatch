@@ -1,6 +1,6 @@
 {
-  "_hinweis": "EINE Stelle fuer die Fassaden-Adressen (GH#4949, ICT baut sie auf gpu-server-1). Ueber das OTA-Update aenderbar, ohne neue APK. Adressen nur https.",
-  "dienste": "https://local-ai.agentic-movers.com/",
-  "devops": "https://local-ai.agentic-movers.com/devops",
-  "status": "https://local-ai.agentic-movers.com/api/dienste"
+  "_hinweis": "EINE Stelle fuer die Fassaden-Adressen (GH#4949, ICT, gpu-server-1). Reihenfolge = Vorrang: Tailscale zuerst, dann local-ai.agentic-movers.com. Ueber das OTA-Update aenderbar, ohne neue APK. Erlaubt: https, oder http nur im Tailscale-Netz (100.x) bzw. localhost.",
+  "dienste": ["http://100.110.77.80:8940/", "https://local-ai.agentic-movers.com/"],
+  "devops": ["http://100.110.77.80:8940/devops/", "https://local-ai.agentic-movers.com/devops/"],
+  "status": ["http://100.110.77.80:8940/api/dienste", "https://local-ai.agentic-movers.com/api/dienste"]
 }

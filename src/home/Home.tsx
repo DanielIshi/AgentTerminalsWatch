@@ -5,7 +5,7 @@
  */
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Orb, { type OrbPhase } from "./Orb";
-import { fetchAmpel, type Ampel } from "./ampel";
+import { fetchAmpelFirst, type Ampel } from "./ampel";
 import { capacityFor, FASSADE, paginate, ringPositions, TILES, type Tile } from "./tiles";
 import "./home.css";
 
@@ -60,7 +60,7 @@ export default function Home(p: HomeProps) {
 
   useEffect(() => {
     let alive = true;
-    const tick = () => fetchAmpel(FASSADE.status).then((a) => alive && setAmpel(a));
+    const tick = () => fetchAmpelFirst(FASSADE.status).then((a) => alive && setAmpel(a));
     void tick();
     const iv = window.setInterval(tick, 30000);
     return () => {
