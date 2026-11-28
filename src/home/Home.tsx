@@ -1,0 +1,165 @@
+/**
+ * Startbildschirm: die Voice-Entitaet gross in der Mitte, frei und erreichbar; die Kacheln
+ * liegen im Ring DARUM, auf mehreren wischbaren Seiten (Seitenpunkte unten). Uhr und Handy
+ * zeigen dieselbe Oberflaeche, nur Kachelzahl je Seite und Groessen (Container-Queries) aendern sich.
+ */
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import Orb, { type OrbPhase } from "./Orb";
+import { fetchAmpel, type Ampel } from "./ampel";
+import { capacityFor, FASSADE, paginate, ringPositions, TILES, type Tile } from "./tiles";
+import "./home.css";
+
+export interface HomeProps {
+  phase: OrbPhase;
+  level: number;
+  agent: string;
+  agents: { id: string; label: string }[];
+  onAgent: (id: string) => void;
+  holdMode: boolean;
+  onMode: (hold: boolean) => void;
+  statusText: string;
+  orbLabel: string;
+  orbDisabled: boolean;
+  orbHandlers: React.HTMLAttributes<HTMLButtonElement>;
+  textIn: string;
+  textOut: string;
+  error: string;
+  info: string;
+  onTile: (t: Tile) => void;
+}
+
+const TILE_SIZE = 17; // % des Feldes, passt zu tiles.test.ts
+const RING = 41;
+const AMPEL_TITLE: Record<Ampel, string> = {
+  gruen: "Alle Dienste in Ordnung",
+  gelb: "Einzelne Dienste auffaellig",
+  rot: "Dienst ausgefallen",
+  unbekannt: "Status nicht lesbar",
+  grau: "nicht erreichbar",
+};
+
+export default function Home(p: HomeProps) {
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  const [page, setPage] = useState(0);
+  const [dir, setDir] = useState(1);
+  const [ampel, setAmpel] = useState<Ampel>("grau");
+  const swipe = useRef<{ x: number; y: number } | null>(null);
+  const swiped = useRef(0);
+
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    const read = () => setSize({ w: el.clientWidth, h: el.clientHeight });
+    read();
+    if (typeof ResizeObserver !== "function") return;
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    const tick = () => fetchAmpel(FASSADE.status).then((a) => alive && setAmpel(a));
+    void tick();
+    const iv = window.setInterval(tick, 30000);
+    return () => {
+      alive = false;
+      window.clearInterval(iv);
+    };
+  }, []);
+
+  const pages = useMemo(() => paginate(TILES, capacityFor(size.w, size.h)), [size.w, size.h]);
+  const cur = Math.min(page, pages.length - 1);
+  const slots = ringPositions(pages[cur].length, RING);
+
+  const go = (n: number) => {
+    const next = Math.max(0, Math.min(pages.length - 1, n));
+    if (next === cur) return;
+    setDir(next > cur ? 1 : -1);
+    setPage(next);
+  };
+
+  const onDown = (e: React.PointerEvent) => {
+    if ((e.target as HTMLElement).closest(".orb-hit")) return;
+    swipe.current = { x: e.clientX, y: e.clientY };
+  };
+  const onUp = (e: React.PointerEvent) => {
+    const s = swipe.current;
+    swipe.current = null;
+    if (!s) return;
+    const dx = e.clientX - s.x, dy = e.clientY - s.y;
+    if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      swiped.current = Date.now();
+      go(cur + (dx < 0 ? 1 : -1));
+    }
+  };
+
+  const agentLabel = p.agents.find((a) => a.id === p.agent)?.label ?? p.agent;
+  const sub = p.textOut || p.textIn;
+
+  return (
+    <div className="home" ref={rootRef} data-phase={p.phase}>
+      <header className="home-top">
+        <span className="home-agent">
+          <i className="home-dot" />
+          <select aria-label="Agent" value={p.agent} onChange={(e) => p.onAgent(e.target.value)}>
+            {p.agents.map((a) => (
+              <option key={a.id} value={a.id}>{a.label}</option>
+            ))}
+          </select>
+        </span>
+        <span className="home-modes" role="group" aria-label="Modus">
+          <button aria-pressed={p.holdMode} onClick={() => p.onMode(true)}>Halten</button>
+          <button aria-pressed={!p.holdMode} onClick={() => p.onMode(false)}>Freihand</button>
+        </span>
+      </header>
+
+      <div className="stage" onPointerDown={onDown} onPointerUp={onUp} onPointerCancel={() => (swipe.current = null)}>
+        <Orb phase={p.phase} level={p.level} />
+        <div className="field">
+          <button
+            className="orb-hit"
+            aria-label={p.orbLabel}
+            data-state={p.phase}
+            disabled={p.orbDisabled}
+            onContextMenu={(e) => e.preventDefault()}
+            {...p.orbHandlers}
+          />
+          <div className="tiles" key={cur} data-dir={dir}>
+            {pages[cur].map((t, i) => (
+              <button
+                key={t.id}
+                className="tile"
+                aria-label={t.label}
+                style={{ left: `${slots[i].x}%`, top: `${slots[i].y}%`, width: `${TILE_SIZE}%`, height: `${TILE_SIZE}%` }}
+                onClick={() => {
+                  if (Date.now() - swiped.current < 350) return; // Wischen ist kein Tippen
+                  p.onTile(t);
+                }}
+              >
+                <span className="tile-glyph" aria-hidden="true">{t.glyph}</span>
+                <span className="tile-label">{t.label}</span>
+                {t.ampel && <i className="tile-ampel" data-ampel={ampel} title={AMPEL_TITLE[ampel]} aria-label={AMPEL_TITLE[ampel]} />}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="home-cap" role="status">
+        <span className="home-pill"><b>{agentLabel.toUpperCase()}</b><i />{p.statusText}</span>
+        {p.error ? <div className="home-err">{p.error}</div> : sub ? <div className="home-sub">{sub}</div> : (
+          <div className="home-hint">{p.orbLabel}</div>
+        )}
+        {p.info && !p.error && <div className="home-info">{p.info}</div>}
+      </div>
+
+      <div className="home-dots" role="tablist" aria-label="Startbildschirme">
+        {pages.map((_, i) => (
+          <button key={i} role="tab" aria-selected={i === cur} aria-label={`Seite ${i + 1}`} onClick={() => go(i)} />
+        ))}
+      </div>
+    </div>
+  );
+}

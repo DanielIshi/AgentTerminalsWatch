@@ -10,6 +10,8 @@ import { AGENTEN, createSpracheClient, normalizeBaseUrl, type SpracheConfig } fr
 import { base64ToBlob, openMic, type Mic } from "./recorder";
 import { DEFAULT_BASE_URL, loadSettings, saveSettings, type VoiceMode, type VoiceSettings } from "./settings";
 import { createVad, DEFAULT_VAD } from "./vad";
+import Home from "../home/Home";
+import type { Tile } from "../home/tiles";
 
 type Phase = "idle" | "listening" | "recording" | "sending" | "playing";
 
@@ -26,7 +28,25 @@ const PHASE_TEXT: Record<Phase, string> = {
 
 const EMPTY: VoiceSettings = { baseUrl: DEFAULT_BASE_URL, user: "", password: "", agent: "CEO", mode: "hold" };
 
-export default function VoiceScreen() {
+export interface VoiceState {
+  phase: Phase;
+  level: number;
+  busy: boolean;
+  textIn: string;
+  textOut: string;
+  agent: string;
+}
+
+export interface VoiceScreenProps {
+  /** Ansicht ausgeblendet, der Voice-Zustand laeuft weiter (nicht unmounten). */
+  hidden?: boolean;
+  /** Zaehler: jede Erhoehung oeffnet die Einstellungen. */
+  settingsSignal?: number;
+  onState?: (s: VoiceState) => void;
+  onTile?: (t: Tile) => void;
+}
+
+function VoiceInner({ settingsSignal = 0, onState, onTile }: VoiceScreenProps) {
   const [settings, setSettings] = useState<VoiceSettings>(EMPTY);
   const [loaded, setLoaded] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -65,6 +85,14 @@ export default function VoiceScreen() {
       setLoaded(true);
     });
   }, []);
+
+  useEffect(() => {
+    if (settingsSignal > 0) setShowSettings(true);
+  }, [settingsSignal]);
+
+  useEffect(() => {
+    onState?.({ phase, level, busy: phase !== "idle" || freihandAktiv, textIn, textOut, agent: settings.agent });
+  }, [phase, level, freihandAktiv, textIn, textOut, settings.agent, onState]);
 
   // Bildschirm bleibt an, solange dieser Bildschirm offen ist.
   useEffect(() => {
@@ -297,41 +325,37 @@ export default function VoiceScreen() {
     : freihandAktiv ? "Freihand beenden" : "Freihand starten";
 
   return (
-    <div className="vs">
-      <div className="vs-head">
-        <select aria-label="Agent" value={settings.agent} onChange={(e) => setAgent(e.target.value)}>
-          {AGENTEN.map((a) => (
-            <option key={a.id} value={a.id}>{a.label}</option>
-          ))}
-        </select>
-        <button className="vs-gear" aria-label="Einstellungen" onClick={() => { setShowSettings(true); setInfo(""); }}>Einstellungen</button>
-      </div>
-      <div className="vs-modes">
-        <button className="vs-mode" aria-pressed={holdMode} onClick={() => setMode("hold")}>Halten</button>
-        <button className="vs-mode" aria-pressed={!holdMode} onClick={() => setMode("hands-free")}>Freihand</button>
-      </div>
-      <div className="vs-main">
-        <div className="vs-status" role="status">{PHASE_TEXT[phase]}</div>
-        <button
-          className="vs-big"
-          data-state={phase}
-          disabled={phase === "sending"}
-          onPointerDown={holdMode ? holdDown : undefined}
-          onPointerUp={holdMode ? holdUp : undefined}
-          onPointerCancel={holdMode ? holdUp : undefined}
-          onClick={holdMode ? undefined : toggleFreihand}
-          onContextMenu={(e) => e.preventDefault()}
-        >
-          {bigLabel}
-        </button>
-        <div className="vs-meter" aria-hidden="true"><i style={{ width: `${Math.min(100, level * 400)}%` }} /></div>
-        {error && <div className="vs-err">{error}</div>}
-        {info && !error && <div className="vs-ok">{info}</div>}
-      </div>
-      <div className="vs-text">
-        {textIn && <p><b>Du:</b> {textIn}</p>}
-        {textOut && <p><b>{settings.agent === "ASSISTENT" ? "Assistent" : settings.agent}:</b> {textOut}</p>}
-      </div>
+    <div className="vs vs-home">
+      <Home
+        phase={phase}
+        level={level}
+        agent={settings.agent}
+        agents={AGENTEN.map((a) => ({ id: a.id, label: a.label }))}
+        onAgent={setAgent}
+        holdMode={holdMode}
+        onMode={(hold) => setMode(hold ? "hold" : "hands-free")}
+        statusText={PHASE_TEXT[phase]}
+        orbLabel={bigLabel}
+        orbDisabled={phase === "sending"}
+        orbHandlers={
+          holdMode
+            ? { onPointerDown: holdDown, onPointerUp: holdUp, onPointerCancel: holdUp }
+            : { onClick: toggleFreihand }
+        }
+        textIn={textIn}
+        textOut={textOut}
+        error={error}
+        info={info}
+        onTile={(t) => onTile?.(t)}
+      />
+    </div>
+  );
+}
+
+export default function VoiceScreen(props: VoiceScreenProps) {
+  return (
+    <div className="vs-host" style={{ display: props.hidden ? "none" : "block" }}>
+      <VoiceInner {...props} />
     </div>
   );
 }

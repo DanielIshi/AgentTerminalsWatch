@@ -1,0 +1,6 @@
+{
+  "_hinweis": "EINE Stelle fuer die Fassaden-Adressen (GH#4949, ICT baut sie auf gpu-server-1). Ueber das OTA-Update aenderbar, ohne neue APK. Adressen nur https.",
+  "dienste": "https://local-ai.agentic-movers.com/",
+  "devops": "https://local-ai.agentic-movers.com/devops",
+  "status": "https://local-ai.agentic-movers.com/api/dienste"
+}

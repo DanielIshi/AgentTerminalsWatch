@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# EIN Deploy-Lauf fuer Web und APK aus demselben Commit (GH#4952).
+#
+#   scripts/release.sh [--no-apk] [--no-web]
+#
+# Laeuft auf netcup1 im Projektordner. Der Commit muss gepusht sein (sonst waere der Hash
+# fuer niemanden nachvollziehbar) und der Baum sauber.
+#
+#   1  Tests (vitest src, gezielt, nice/ionice)
+#   2  Web-Bundle mit APP_COMMIT=<hash>, deploy an die bestehende Browser-Adresse
+#      (dashboard.agentic-movers.com/atw/ = /var/www/agentic-movers/apps/atw)
+#   3  OTA: Bundle-ZIP + version.json nach apps.agentic-movers.com/atw-live/ (Geraete holen sich
+#      das Update selbst, ohne Neuinstallation)
+#   4  APK: Quellstand per git archive nach gpu-server-1, dort Web+APK bauen, APK zurueckholen
+#   5  Gegenprobe: derselbe Hash in Web version.json, OTA version.json und APK versionName
+#
+# Eine neue APK ist nur noetig, wenn sich Natives aendert; Web-Aenderungen laufen per OTA.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+WEB_ROOT="${ATW_WEB_ROOT:-/var/www/agentic-movers/apps/atw}"
+OTA_ROOT="${ATW_OTA_ROOT:-/var/www/agentic-movers/apps/atw-live}"
+OTA_BASE="${ATW_OTA_BASE:-https://apps.agentic-movers.com/atw-live}"
+APK_HOST="${ATW_APK_HOST:-claude@100.110.77.80}"
+APK_DIR="${ATW_APK_DIR:-build/atw-release}"      # relativ zu ~ auf APK_HOST
+APK_OUT="${ATW_APK_OUT:-$PWD/build}"
+DO_WEB=1; DO_APK=1
+for a in "$@"; do
+  case "$a" in
+    --no-apk) DO_APK=0 ;;
+    --no-web) DO_WEB=0 ;;
+    *) echo "unbekannt: $a" >&2; exit 2 ;;
+  esac
+done
+
+git fetch -q origin
+BRANCH="$(git rev-parse --abbrev-ref HEAD)"
+[ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "FEHLER: Baum nicht sauber, erst committen" >&2; exit 1; }
+COMMIT="$(git rev-parse --short=7 HEAD)"
+git merge-base --is-ancestor HEAD "origin/$BRANCH" || { echo "FEHLER: $COMMIT ist nicht gepusht (origin/$BRANCH)" >&2; exit 1; }
+VCODE="$(git rev-list --count HEAD)"
+echo "== Release $COMMIT (versionCode $VCODE) =="
+
+nice -n 19 ionice -c3 npx vitest run src
+nice -n 19 ionice -c3 python3 -m pytest tests/test_make_ota.py -q
+
+if [ "$DO_WEB" = 1 ]; then
+  APP_COMMIT="$COMMIT" nice -n 19 npx vite build
+  [ "$(python3 -c 'import json;print(json.load(open("dist/version.json"))["commit"])')" = "$COMMIT" ] \
+    || { echo "FEHLER: dist/version.json traegt nicht $COMMIT" >&2; exit 1; }
+  # Reihenfolge: ZIP und Manifest (make_ota) erst, wenn das Web-Verzeichnis steht.
+  mkdir -p "$WEB_ROOT"
+  rsync -a --delete dist/ "$WEB_ROOT/"
+  python3 scripts/make_ota.py dist "$OTA_ROOT" "$COMMIT" "$OTA_BASE" > /dev/null
+  echo "Web: $WEB_ROOT   OTA: $OTA_BASE/version.json"
+fi
+
+if [ "$DO_APK" = 1 ]; then
+  mkdir -p "$APK_OUT"
+  ssh "$APK_HOST" "rm -rf ~/$APK_DIR && mkdir -p ~/$APK_DIR"
+  git archive HEAD | ssh "$APK_HOST" "tar -x -C ~/$APK_DIR"
+  ssh "$APK_HOST" "bash ~/$APK_DIR/scripts/build_apk_remote.sh $COMMIT $VCODE"
+  scp -q "$APK_HOST:$APK_DIR/agentterminals-launcher-$COMMIT.apk" "$APK_OUT/agentterminals-launcher.apk"
+  echo "APK: $APK_OUT/agentterminals-launcher.apk"
+fi
+
+echo "== Gegenprobe =="
+[ "$DO_WEB" = 1 ] && echo "web   $(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["commit"])' "$WEB_ROOT/version.json")"
+[ "$DO_WEB" = 1 ] && echo "ota   $(curl -fsS "$OTA_BASE/version.json" | python3 -c 'import json,sys;print(json.load(sys.stdin)["commit"])')"
+if [ "$DO_APK" = 1 ]; then
+  AAPT="$(ssh "$APK_HOST" 'ls ~/android-sdk/build-tools/*/aapt | tail -1')"
+  ssh "$APK_HOST" "$AAPT dump badging ~/$APK_DIR/agentterminals-launcher-$COMMIT.apk | grep -o \"versionName='[^']*'\""
+fi
+echo "erwartet: $COMMIT"
