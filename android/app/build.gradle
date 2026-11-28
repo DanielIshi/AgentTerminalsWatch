@@ -8,8 +8,8 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         // scripts/release.sh setzt beides aus demselben Commit wie das Web-Bundle (-PappCommit, -PappVersionCode).
-        versionCode (project.findProperty("appVersionCode") ?: "3").toInteger()
-        versionName "1.2-" + (project.findProperty("appCommit") ?: "dev")
+        versionCode Integer.parseInt((project.findProperty("appVersionCode") ?: "3").toString())
+        versionName "1.2-" + (project.findProperty("appCommit") ?: "dev").toString()
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
