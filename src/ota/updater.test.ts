@@ -86,6 +86,34 @@ describe("OtaController.check", () => {
   });
 });
 
+describe("OtaController: kein Rueckschritt", () => {
+  it("Manifest mit anderem Commit, aber AELTERER Bauzeit als das laufende Bundle: nicht laden", async () => {
+    const { plugin } = setup();
+    const ctl = new OtaController({
+      plugin,
+      fetchManifest: async () => ({ ...manifest("bbbbbbb"), builtAt: "2026-11-29T00:00:00Z" }),
+      currentCommit: "aaaaaaa",
+      currentBuiltAt: "2026-11-29T01:00:00Z",
+      isBusy: () => false,
+      blocklist: { has: () => false, add: () => undefined },
+    });
+    expect(await ctl.check()).toBe("current");
+    expect(plugin.download).not.toHaveBeenCalled();
+  });
+  it("neueres Manifest wird geladen", async () => {
+    const { plugin } = setup();
+    const ctl = new OtaController({
+      plugin,
+      fetchManifest: async () => ({ ...manifest("bbbbbbb"), builtAt: "2026-11-29T02:00:00Z" }),
+      currentCommit: "aaaaaaa",
+      currentBuiltAt: "2026-11-29T01:00:00Z",
+      isBusy: () => false,
+      blocklist: { has: () => false, add: () => undefined },
+    });
+    expect(await ctl.check()).toBe("downloaded");
+  });
+});
+
 describe("OtaController.activateIfAllowed", () => {
   it("laufendes Gespraech: nicht aktivieren", async () => {
     const { ctl, plugin, state } = setup({ busy: true });

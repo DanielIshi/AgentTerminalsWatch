@@ -10,6 +10,8 @@ import { AGENTEN, createSpracheClient, normalizeBaseUrl, type SpracheConfig } fr
 import { base64ToBlob, openMic } from "./recorder";
 import { App as CapApp } from "@capacitor/app";
 import { MicSession, watchAppActivity } from "./micLifecycle";
+import { LiveSession, LiveStt, type LiveResult } from "./liveStt";
+import { formatLatenz, runTurn, type Quelle } from "./turn";
 import { DEFAULT_BASE_URL, loadSettings, saveSettings, type VoiceMode, type VoiceSettings } from "./settings";
 import { createVad, DEFAULT_VAD } from "./vad";
 import Home from "../home/Home";
@@ -59,11 +61,15 @@ function VoiceInner({ settingsSignal = 0, onState, onTile }: VoiceScreenProps) {
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
   const [freihandAktiv, setFreihandAktiv] = useState(false);
+  const [liveText, setLiveText] = useState("");
+  const [latencyLine, setLatencyLine] = useState("");
+  const [quelle, setQuelle] = useState<Quelle | "">("");
 
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   const micSession = useRef(new MicSession(openMic)).current;
   const wasFreihand = useRef(false);
+  const liveRef = useRef<LiveSession | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const timerRef = useRef<number | null>(null);
   const holdStart = useRef(0);
@@ -116,11 +122,34 @@ function VoiceInner({ settingsSignal = 0, onState, onTile }: VoiceScreenProps) {
     return micSession.ensure();
   }, []);
 
+  // Live-Transkript auf dem Geraet (SpeechRecognizer). Laeuft neben der Aufnahme; ohne Erkenner
+  // (Browser, alte APK) bleibt es aus und die Server-Erkennung gilt allein.
+  const startLive = () => {
+    void abortLive();
+    setLiveText("");
+    const s = new LiveSession(LiveStt, { onPartial: (t) => setLiveText(t) });
+    liveRef.current = s;
+    void s.begin().then((ok) => {
+      if (!ok && liveRef.current === s) liveRef.current = null;
+    });
+  };
+  const stopLive = async (): Promise<LiveResult | null> => {
+    const s = liveRef.current;
+    liveRef.current = null;
+    return s ? s.finish() : null;
+  };
+  const abortLive = async () => {
+    const s = liveRef.current;
+    liveRef.current = null;
+    if (s) await s.abort();
+  };
+
   useEffect(
     () => () => {
       stopTimer();
       audioRef.current?.pause();
       micSession.release();
+      void abortLive();
     },
     [],
   );
@@ -159,15 +188,18 @@ function VoiceInner({ settingsSignal = 0, onState, onTile }: VoiceScreenProps) {
         const lvl = mic.level();
         setLevel(lvl);
         const ev = vad.step(lvl, FRAME_MS);
-        if (ev === "speech_start") setPhase("recording");
-        else if (ev === "stop" || ev === "discard") {
+        if (ev === "speech_start") {
+          setPhase("recording");
+          startLive();
+        } else if (ev === "stop" || ev === "discard") {
           stopTimer();
           if (ev === "discard") {
             mic.cancel();
+            void abortLive();
             void startFreihandRunde();
           } else {
-            const blob = await mic.stop();
-            void senden(blob);
+            const [blob, live] = await Promise.all([mic.stop(), stopLive()]);
+            void senden(blob, live);
           }
         }
       }, FRAME_MS);
@@ -181,14 +213,31 @@ function VoiceInner({ settingsSignal = 0, onState, onTile }: VoiceScreenProps) {
   }, [ensureMic]);
 
   const senden = useCallback(
-    async (blob: Blob) => {
+    async (blob: Blob, live: LiveResult | null = null) => {
       setPhase("sending");
       setError("");
       setLevel(0);
+      setTextOut("");
+      setLatencyLine("");
+      if (live?.text) {
+        setTextIn(live.text);
+        setQuelle("Gerät");
+      }
       try {
-        const r = await client.rundlauf(blob, settingsRef.current.agent);
-        setTextIn(r.text_ein);
-        setTextOut(r.text_aus);
+        const r = await runTurn({
+          client,
+          agent: settingsRef.current.agent,
+          audio: blob,
+          live,
+          onText: (t, q) => {
+            setTextIn(t);
+            setQuelle(q);
+            setLiveText("");
+          },
+          onReply: (t) => setTextOut(t),
+        });
+        setLatencyLine(formatLatenz(r.latenz));
+        if (r.ttsFehler) setError(`Sprachausgabe: ${r.ttsFehler}`);
         setPhase("playing");
         await spielen(r.audio_b64, r.audio_mime);
       } catch (e) {
@@ -211,6 +260,7 @@ function VoiceInner({ settingsSignal = 0, onState, onTile }: VoiceScreenProps) {
       mic.start();
       holdStart.current = Date.now();
       setPhase("recording");
+      startLive();
       stopTimer();
       timerRef.current = window.setInterval(() => setLevel(mic.level()), FRAME_MS);
     } catch (e) {
@@ -226,13 +276,15 @@ function VoiceInner({ settingsSignal = 0, onState, onTile }: VoiceScreenProps) {
     if (!mic) return;
     if (Date.now() - holdStart.current < MIN_HOLD_MS) {
       mic.cancel();
+      void abortLive();
       setPhase("idle");
       setInfo("Zu kurz — Knopf gedrückt halten, solange du sprichst");
       return;
     }
     setInfo("");
     try {
-      void senden(await mic.stop());
+      const [blob, live] = await Promise.all([mic.stop(), stopLive()]);
+      void senden(blob, live);
     } catch (e) {
       setError(String((e as Error).message ?? e));
       setPhase("idle");
@@ -246,6 +298,7 @@ function VoiceInner({ settingsSignal = 0, onState, onTile }: VoiceScreenProps) {
       setFreihandAktiv(false);
       stopTimer();
       micSession.current?.cancel();
+      void abortLive();
       audioRef.current?.pause();
       setLevel(0);
       setPhase("idle");
@@ -266,6 +319,7 @@ function VoiceInner({ settingsSignal = 0, onState, onTile }: VoiceScreenProps) {
     setFreihandAktiv(false);
     stopTimer();
     micSession.release(); // cancel + Tracks stoppen + AudioContext schliessen
+    void abortLive(); // SpeechRecognizer: Mikrofon frei
     const a = audioRef.current;
     if (a && !a.paused) {
       a.pause();
@@ -376,6 +430,9 @@ function VoiceInner({ settingsSignal = 0, onState, onTile }: VoiceScreenProps) {
         }
         textIn={textIn}
         textOut={textOut}
+        liveText={liveText}
+        latencyLine={latencyLine}
+        quelle={quelle}
         error={error}
         info={info}
         onTile={(t) => onTile?.(t)}

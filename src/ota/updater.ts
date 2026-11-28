@@ -53,6 +53,8 @@ export class OtaController {
       plugin: UpdaterPlugin;
       fetchManifest: () => Promise<unknown>;
       currentCommit: string;
+      /** Bauzeit des laufenden Bundles; ein aelteres Manifest ist ein Rueckschritt und wird nicht geladen. */
+      currentBuiltAt?: string;
       isBusy: () => boolean;
       blocklist: Blocklist;
     },
@@ -62,6 +64,11 @@ export class OtaController {
     try {
       const m = parseManifest(await this.o.fetchManifest());
       if (m.commit === this.o.currentCommit) {
+        this.pending = null;
+        return "current";
+      }
+      const own = Date.parse(this.o.currentBuiltAt ?? "");
+      if (!Number.isNaN(own) && Date.parse(m.builtAt) <= own) {
         this.pending = null;
         return "current";
       }

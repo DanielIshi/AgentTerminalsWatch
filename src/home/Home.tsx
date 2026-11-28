@@ -23,6 +23,11 @@ export interface HomeProps {
   orbHandlers: React.HTMLAttributes<HTMLButtonElement>;
   textIn: string;
   textOut: string;
+  /** Teilergebnis des Geraete-Erkenners, waehrend gesprochen wird. */
+  liveText: string;
+  /** z.B. "Gerät 1. Wort 380 ms · Agent 2,1 s · gesamt 4,6 s" */
+  latencyLine: string;
+  quelle: string;
   error: string;
   info: string;
   onTile: (t: Tile) => void;
@@ -96,7 +101,8 @@ export default function Home(p: HomeProps) {
   };
 
   const agentLabel = p.agents.find((a) => a.id === p.agent)?.label ?? p.agent;
-  const sub = p.textOut || p.textIn;
+  // Was Daniel spricht: live (Wort fuer Wort), danach der erkannte Text; darunter die Antwort.
+  const du = p.liveText || p.textIn;
 
   return (
     <div className="home" ref={rootRef} data-phase={p.phase}>
@@ -149,9 +155,17 @@ export default function Home(p: HomeProps) {
 
       <div className="home-cap" role="status">
         <span className="home-pill"><b>{agentLabel.toUpperCase()}</b><i />{p.statusText}</span>
-        {p.error ? <div className="home-err">{p.error}</div> : sub ? <div className="home-sub">{sub}</div> : (
-          <div className="home-hint">{p.orbLabel}</div>
+        {du ? (
+          <div className="home-live" data-live={p.liveText ? "1" : undefined} data-testid="du-text">
+            {du}
+            {!p.liveText && p.quelle && <small className="home-src"> · {p.quelle}</small>}
+          </div>
+        ) : (
+          !p.error && <div className="home-hint">{p.orbLabel}</div>
         )}
+        {p.textOut && <div className="home-reply" data-testid="reply-text">{p.textOut}</div>}
+        {p.latencyLine && <div className="home-lat" data-testid="latency">{p.latencyLine}</div>}
+        {p.error && <div className="home-err">{p.error}</div>}
         {p.info && !p.error && <div className="home-info">{p.info}</div>}
       </div>
 

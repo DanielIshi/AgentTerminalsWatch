@@ -93,5 +93,51 @@ export function createSpracheClient(getConfig: () => SpracheConfig, fetchFn: typ
     return (await r.json()) as Rundlauf;
   }
 
-  return { login, rundlauf };
+  /** POST mit einmaliger Neuanmeldung bei 401 (Token abgelaufen). */
+  async function postRetry(path: string, body: Blob | string, contentType: string): Promise<Response> {
+    const send = async () => {
+      const base = normalizeBaseUrl(getConfig().baseUrl);
+      const t = token ?? (await login());
+      return fetchFn(`${base}${path}`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${t}`, "Content-Type": contentType },
+        body,
+      });
+    };
+    let r = await send();
+    if (r.status === 401) {
+      token = null;
+      r = await send();
+    }
+    if (!r.ok) throw new SpracheError(`Sprachdienst ${r.status}: ${await detail(r)}`, r.status);
+    return r;
+  }
+
+  /** Stufe 1: Audio -> Text, sofort. 404 heisst: Dienst kennt nur den Ein-Schritt-Weg. */
+  async function stt(audio: Blob): Promise<{ text: string; dauer_stt_s?: number }> {
+    const j = await (await postRetry("/api/stt", audio, audio.type || "application/octet-stream")).json();
+    return { text: String(j?.text ?? ""), dauer_stt_s: j?.dauer_stt_s };
+  }
+
+  /** Stufe 2: Text -> Antworttext. */
+  async function agentText(text: string, agent: string): Promise<{ antwort: string; dauer_agent_s?: number }> {
+    const j = await (await postRetry("/api/agent", JSON.stringify({ text, agent }), "application/json")).json();
+    return { antwort: String(j?.antwort ?? ""), dauer_agent_s: j?.dauer_agent_s };
+  }
+
+  /** Stufe 3: Antworttext -> Audio (base64, damit die Wiedergabe wie beim Rundlauf laeuft). */
+  async function tts(text: string): Promise<{ audio_b64: string; audio_mime: string; dauer_tts_s?: number }> {
+    const r = await postRetry("/api/tts", JSON.stringify({ text }), "application/json");
+    const bytes = new Uint8Array(await r.arrayBuffer());
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    const d = Number(r.headers.get("X-Dauer-S"));
+    return {
+      audio_b64: btoa(bin),
+      audio_mime: r.headers.get("Content-Type") || "audio/wav",
+      dauer_tts_s: Number.isFinite(d) && d > 0 ? d : undefined,
+    };
+  }
+
+  return { login, rundlauf, stt, agentText, tts };
 }

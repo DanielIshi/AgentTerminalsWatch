@@ -51,6 +51,13 @@
 .home-pill i { width: 1px; height: 12px; background: var(--cy-d); }
 .home-sub { font-size: clamp(15px, 4.4cqw, 22px); font-weight: 600; line-height: 1.3; color: #fff; max-width: 34em;
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.home-live { font-size: clamp(18px, 5.6cqw, 28px); font-weight: 700; line-height: 1.25; color: #fff; max-width: 34em; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; text-shadow: 0 0 18px rgba(79, 216, 255, .35); }
+.home-live[data-live] { color: #bfeaff; }
+.home-src { font-size: 11px; font-weight: 600; color: var(--mu); letter-spacing: .1em; text-transform: uppercase; }
+.home-reply { font-size: clamp(14px, 4.2cqw, 20px); line-height: 1.3; color: #d3e6f7; max-width: 34em; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.home-lat { font: 10px/1.3 ui-monospace, Menlo, monospace; color: var(--mu); letter-spacing: .02em; max-width: 36em; }
 .home-hint { font-size: 13px; color: var(--mu); }
 .home-err { color: #ff9aa5; font-size: 13px; }
 .home-info { color: #86efac; font-size: 13px; }
@@ -65,7 +72,8 @@
   .home-agent select { font-size: 10px; max-width: 34cqw; }
   .home-modes button { padding: 4px 8px; font-size: 9px; }
   .home-cap { min-height: 0; gap: 4px; }
-  .home-sub, .home-hint, .home-info { display: none; }
+  .home-hint, .home-info, .home-reply, .home-lat { display: none; }
+  .home-live { font-size: 15px; -webkit-line-clamp: 2; }
   .home-pill { font-size: 9px; padding: 4px 10px; }
   .home-dots { padding: 2px 0 16px; }
 }

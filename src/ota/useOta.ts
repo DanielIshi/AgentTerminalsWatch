@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { Capacitor } from "@capacitor/core";
 import { CapacitorUpdater } from "@capgo/capacitor-updater";
 import otaConfig from "../config/ota.json";
-import { APP_COMMIT } from "../buildInfo";
+import { APP_BUILT, APP_COMMIT } from "../buildInfo";
 import { OtaController, type Blocklist, type UpdaterPlugin } from "./updater";
 
 const BLOCK_KEY = "atw.ota.blocked";
@@ -57,6 +57,7 @@ export function useOta(isBusy: () => boolean): OtaStatus {
       plugin: CapacitorUpdater as unknown as UpdaterPlugin,
       fetchManifest,
       currentCommit: APP_COMMIT,
+      currentBuiltAt: APP_BUILT,
       isBusy: () => busyRef.current(),
       blocklist: storageBlocklist(),
     });
