@@ -40,9 +40,72 @@ beforeEach(() => {
       close = async () => void (this.state = "closed");
     },
   );
-  vi.stubGlobal("MediaRecorder", class { static isTypeSupported() { return false; } });
+  vi.stubGlobal(
+    "MediaRecorder",
+    class {
+      static isTypeSupported() { return false; }
+      state = "inactive";
+      mimeType = "audio/webm";
+      ondataavailable: ((e: { data: Blob }) => void) | null = null;
+      onstop: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      start() { this.state = "recording"; }
+      stop() { this.state = "inactive"; queueMicrotask(() => this.onstop?.()); }
+    },
+  );
 });
 afterEach(() => vi.unstubAllGlobals());
+
+describe("Mikrofon wird nach JEDER Aufnahme freigegeben (alle Modi)", () => {
+  const alleEnded = (i: number) => streams[i].tracks.every((t) => t.readyState === "ended");
+
+  it("nach stop(): alle Tracks ended, AudioContext zu", async () => {
+    const mic = await openMic();
+    mic.start();
+    expect(alleEnded(0)).toBe(false);
+    await mic.stop();
+    expect(alleEnded(0)).toBe(true);
+    expect(ctxs[0].state).toBe("closed");
+    expect(mic.closed).toBe(true);
+  });
+
+  it("nach cancel() (zu kurzer Druck, Freihand-Verwurf): alle Tracks ended", async () => {
+    const mic = await openMic();
+    mic.start();
+    mic.cancel();
+    expect(alleEnded(0)).toBe(true);
+  });
+
+  it("ein freigegebenes Mikrofon ist nicht mehr nutzbar; die Session oeffnet beim naechsten Mal ein neues", async () => {
+    const s = new MicSession(openMic);
+    const a = await s.ensure();
+    a.start();
+    await a.stop();
+    expect(() => a.start()).toThrow(/freigegeben/);
+    expect(s.current).toBeNull();
+    const b = await s.ensure();
+    expect(b).not.toBe(a);
+    expect(streams).toHaveLength(2);
+    expect(alleEnded(0)).toBe(true);
+    expect(alleEnded(1)).toBe(false);
+  });
+
+  it("nur EIN getUserMedia-Stream je Aufnahme (Pegelanzeige/VAD haengen am selben Stream)", async () => {
+    const mic = await openMic();
+    mic.start();
+    mic.level();
+    await mic.stop();
+    expect(streams).toHaveLength(1);
+  });
+
+  it("pause waehrend laufender Aufnahme: release() beendet Tracks", async () => {
+    const s = new MicSession(openMic);
+    const m = await s.ensure();
+    m.start();
+    s.release();
+    expect(alleEnded(0)).toBe(true);
+  });
+});
 
 describe("MicSession", () => {
   it("nach release() sind ALLE Tracks beendet und der AudioContext zu (Mikrofon frei fuer Telegram)", async () => {

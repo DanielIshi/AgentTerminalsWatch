@@ -59,7 +59,8 @@ if [ "$DO_APK" = 1 ]; then
   mkdir -p "$APK_OUT"
   ssh "$APK_HOST" "rm -rf ~/$APK_DIR && mkdir -p ~/$APK_DIR"
   git archive HEAD | ssh "$APK_HOST" "tar -x -C ~/$APK_DIR"
-  ssh "$APK_HOST" "bash ~/$APK_DIR/scripts/build_apk_remote.sh $COMMIT $VCODE"
+  LABEL="$COMMIT"; [ -n "${ATW_APK_LABEL:-}" ] && LABEL="$ATW_APK_LABEL-$COMMIT"
+  ssh "$APK_HOST" "bash ~/$APK_DIR/scripts/build_apk_remote.sh $COMMIT $VCODE $LABEL"
   scp -q "$APK_HOST:$APK_DIR/agentterminals-launcher-$COMMIT.apk" "$APK_OUT/agentterminals-launcher.apk"
   echo "APK: $APK_OUT/agentterminals-launcher.apk"
 fi

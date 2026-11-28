@@ -9,11 +9,13 @@ export function pickMimeType(): string | undefined {
 }
 
 export interface Mic {
-  /** Startet eine neue Aufnahme (verwirft die vorige). */
+  /** true, sobald Tracks und AudioContext freigegeben sind (Mic ist dann nicht mehr nutzbar). */
+  readonly closed: boolean;
+  /** Startet eine Aufnahme. */
   start(): void;
-  /** Beendet die Aufnahme und liefert die Audiodaten. */
+  /** Beendet die Aufnahme, GIBT DAS MIKROFON FREI und liefert die Audiodaten. */
   stop(): Promise<Blob>;
-  /** Verwirft die laufende Aufnahme ohne Ergebnis. */
+  /** Verwirft die Aufnahme ohne Ergebnis und GIBT DAS MIKROFON FREI. */
   cancel(): void;
   /** Aktueller RMS-Pegel 0..1. */
   level(): number;
@@ -37,9 +39,23 @@ export async function openMic(): Promise<Mic> {
 
   let rec: MediaRecorder | null = null;
   let chunks: Blob[] = [];
+  let closed = false;
+  // Einmal-Mikrofon: nach jeder Aufnahme (stop/cancel) und bei close() werden alle Tracks
+  // beendet und der AudioContext geschlossen. Nie ein Stream zwischen Aufnahmen halten,
+  // sonst ist das Mikrofon in anderen Apps (Telegram) blockiert.
+  const release = () => {
+    if (closed) return;
+    closed = true;
+    stream.getTracks().forEach((t) => t.stop());
+    void ctx.close();
+  };
 
   return {
+    get closed() {
+      return closed;
+    },
     start() {
+      if (closed) throw new Error("Mikrofon bereits freigegeben");
       if (ctx.state === "suspended") void ctx.resume();
       chunks = [];
       rec = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
@@ -50,11 +66,18 @@ export async function openMic(): Promise<Mic> {
       return new Promise<Blob>((resolve, reject) => {
         const r = rec;
         if (!r || r.state === "inactive") {
+          release();
           reject(new Error("Keine laufende Aufnahme"));
           return;
         }
-        r.onstop = () => resolve(new Blob(chunks, { type: r.mimeType || mimeType || "audio/webm" }));
-        r.onerror = () => reject(new Error("Aufnahme fehlgeschlagen"));
+        r.onstop = () => {
+          release();
+          resolve(new Blob(chunks, { type: r.mimeType || mimeType || "audio/webm" }));
+        };
+        r.onerror = () => {
+          release();
+          reject(new Error("Aufnahme fehlgeschlagen"));
+        };
         r.stop();
       });
     },
@@ -65,6 +88,7 @@ export async function openMic(): Promise<Mic> {
         r.stop();
       }
       chunks = [];
+      release();
     },
     level() {
       analyser.getFloatTimeDomainData(buf);
@@ -73,8 +97,7 @@ export async function openMic(): Promise<Mic> {
       return Math.sqrt(sum / buf.length);
     },
     close() {
-      stream.getTracks().forEach((t) => t.stop());
-      void ctx.close();
+      release();
     },
   };
 }

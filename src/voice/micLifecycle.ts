@@ -12,12 +12,13 @@ export class MicSession {
 
   constructor(private readonly open: () => Promise<Mic>) {}
 
+  /** Das offene Mikrofon, oder null (nie ein bereits freigegebenes). */
   get current(): Mic | null {
-    return this.mic;
+    return this.mic && !this.mic.closed ? this.mic : null;
   }
 
   async ensure(): Promise<Mic> {
-    if (this.mic) return this.mic;
+    if (this.current) return this.current;
     this.opening ??= this.open()
       .then((m) => (this.mic = m))
       .finally(() => (this.opening = null));
@@ -28,7 +29,7 @@ export class MicSession {
   release(): void {
     const m = this.mic;
     this.mic = null;
-    if (!m) return;
+    if (!m || m.closed) return;
     try {
       m.cancel();
     } finally {
