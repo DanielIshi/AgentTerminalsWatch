@@ -42,8 +42,8 @@ describe("createVad", () => {
     feed(vad, LAUT, 600);
     expect(feed(vad, STILL, 500)).not.toContain("stop");
     feed(vad, LAUT, 600);
-    expect(feed(vad, STILL, 500)).not.toContain("stop");
-    expect(feed(vad, STILL, 1000)).toContain("stop");
+    expect(feed(vad, STILL, 1500)).not.toContain("stop");
+    expect(feed(vad, STILL, 1200)).toContain("stop");
   });
 
   it("kurzer Klick/Knacken unter der Mindestdauer zaehlt nicht als Sprache", () => {

@@ -35,10 +35,10 @@ export interface VadConfig {
 }
 
 export const DEFAULT_VAD: VadConfig = {
-  minThreshold: 0.02,
+  minThreshold: 0.015,
   noiseFactor: 3,
   minSpeechMs: 150,
-  silenceMs: 1200,
+  silenceMs: 2400,
   idleTimeoutMs: 20000,
   maxMs: 60000,
   noiseSmoothing: 0.02,

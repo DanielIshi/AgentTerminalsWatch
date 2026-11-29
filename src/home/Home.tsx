@@ -107,7 +107,6 @@ export default function Home(p: HomeProps) {
     }
   };
 
-  const agentLabel = p.agents.find((a) => a.id === p.agent)?.label ?? p.agent;
   // Was Daniel spricht: live (Wort fuer Wort), danach der erkannte Text; darunter die Antwort.
   const du = p.liveText || p.textIn;
   const listening = p.uiState !== "aus";
@@ -187,7 +186,19 @@ export default function Home(p: HomeProps) {
         ) : (
           !p.error && <div className="home-hint">{p.orbLabel}</div>
         )}
-        <span className="home-pill" data-state={p.uiState}><b>{agentLabel.toUpperCase()}</b><i />{p.statusText}</span>
+        <span className="home-pill" data-state={p.uiState}>
+          <select
+            className="home-pill-select"
+            aria-label="Ziel-Agent"
+            value={p.agent}
+            onChange={(e) => p.onAgent(e.target.value)}
+          >
+            {p.agents.map((a) => (
+              <option key={a.id} value={a.id}>{a.label.toUpperCase()}</option>
+            ))}
+          </select>
+          <i />{p.statusText}
+        </span>
         {p.micHint && <div className="home-err" data-testid="mic-hint">{p.micHint}</div>}
         {p.liveHint && <div className="home-hint" data-testid="live-hint">{p.liveHint}</div>}
         {p.latencyLine && <div className="home-lat" data-testid="latency">{p.latencyLine}</div>}

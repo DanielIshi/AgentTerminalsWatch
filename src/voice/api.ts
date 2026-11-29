@@ -42,6 +42,7 @@ export interface SpracheAntwort {
 }
 
 export const AGENTEN = [
+  { id: "ICT", label: "ICT" },
   { id: "CEO", label: "CEO" },
   { id: "ASSISTENT", label: "Sprach-Assistent" },
 ] as const;
