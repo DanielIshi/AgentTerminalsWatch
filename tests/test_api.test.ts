@@ -146,11 +146,11 @@ describe("restartAgent", () => {
 });
 
 describe("BASE_URL", () => {
-  it("defaults to localhost:8000", async () => {
+  it("defaults to the authenticated same-origin API", async () => {
     mockFetch(MOCK_AGENTS);
     await fetchAgents();
     const url = (global.fetch as ReturnType<typeof vi.fn>).mock.calls[0][0] as string;
-    expect(url).toContain("localhost:8000");
+    expect(url).toBe("/atw-api/agents");
   });
 });
 

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from "react";
-import { render, act } from "@testing-library/react";
+import { render, act, cleanup } from "@testing-library/react";
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 
 vi.mock("@capacitor/core", () => ({
@@ -37,6 +37,8 @@ describe("useOta (Web-Auto-Reload)", () => {
   });
 
   afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
     vi.useRealTimers();
     vi.restoreAllMocks();
     Object.defineProperty(window, "location", { configurable: true, value: origLocation });
@@ -95,4 +97,46 @@ describe("useOta (Web-Auto-Reload)", () => {
     });
     expect(getByTestId("ota").textContent).toBe("current|");
   });
+  it("prueft wartende Updates erneut und laedt nach einem Rollback nicht neu", async () => {
+    let busy = true;
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ commit: "def5678" }) })
+      .mockResolvedValue({ ok: true, json: async () => ({ commit: "abc1234" }) });
+    vi.stubGlobal("fetch", fetchMock);
+    const { getByTestId } = render(<Harness busy={() => busy} />);
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    busy = false;
+    await act(async () => { await vi.advanceTimersByTimeAsync(20000); });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(getByTestId("ota").textContent).toBe("current|");
+    expect(reloadMock).not.toHaveBeenCalled();
+  });
+
+  it("startet bei Sichtbarkeit und Intervall keinen zweiten parallelen Manifestabruf", async () => {
+    let resolveFetch!: (v: unknown) => void;
+    const fetchMock = vi.fn().mockReturnValue(new Promise((r) => { resolveFetch = r; }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(<Harness busy={() => false} />);
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      await vi.advanceTimersByTimeAsync(20000);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    resolveFetch({ ok: true, json: async () => ({ commit: "abc1234" }) });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(reloadMock).not.toHaveBeenCalled();
+  });
+
+  it("laedt ein wartendes Update bei fehlgeschlagener Nachpruefung nicht neu", async () => {
+    let busy = true;
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ commit: "def5678" }) })
+      .mockRejectedValue(new TypeError("offline")));
+    render(<Harness busy={() => busy} />);
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    busy = false;
+    await act(async () => { await vi.advanceTimersByTimeAsync(20000); });
+    expect(reloadMock).not.toHaveBeenCalled();
+  });
+
 });

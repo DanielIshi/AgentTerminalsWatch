@@ -56,8 +56,10 @@ export function useOta(isBusy: () => boolean): OtaStatus {
       // Laedt automatisch neu, sobald ein neuer Commit online ist und kein Gespraech laeuft.
       if (APP_COMMIT === "dev") return;
       let alive = true;
-      let pendingCommit = "";
+      let checking = false;
       const checkWeb = async () => {
+        if (!alive || checking) return;
+        checking = true;
         try {
           const r = await fetch(`./version.json?t=${Date.now()}`, { cache: "no-store" });
           if (!alive || !r.ok) return;
@@ -65,29 +67,25 @@ export function useOta(isBusy: () => boolean): OtaStatus {
           if (!alive) return;
           const remote = typeof data?.commit === "string" ? data.commit.trim() : "";
           if (!remote || remote === APP_COMMIT) {
-            pendingCommit = "";
             setStatus({ native: false, last: "current", pending: "" });
             return;
           }
-          pendingCommit = remote;
           setStatus({ native: false, last: "update-ready", pending: remote });
           if (!busyRef.current()) window.location.reload();
         } catch {
           /* offline / temporaerer Fehler: naechster Takt prueft erneut */
+        } finally {
+          checking = false;
         }
-      };
-      const tryReload = () => {
-        if (alive && pendingCommit && !busyRef.current()) window.location.reload();
       };
       const onVis = () => {
         if (!document.hidden) void checkWeb();
       };
       document.addEventListener("visibilitychange", onVis);
       void checkWeb();
-      const iv = window.setInterval(() => {
-        if (pendingCommit) tryReload();
-        else void checkWeb();
-      }, otaConfig.intervalMs);
+      // Auch wartende Updates erneut bestaetigen: der Server kann inzwischen
+      // zurueckgerollt oder offline sein. Ein Abruf zur Zeit verhindert Rennen.
+      const iv = window.setInterval(() => void checkWeb(), otaConfig.intervalMs);
       return () => {
         alive = false;
         window.clearInterval(iv);
