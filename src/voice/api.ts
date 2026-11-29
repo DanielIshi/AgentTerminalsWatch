@@ -60,7 +60,15 @@ async function detail(r: Response): Promise<string> {
   }
 }
 
-export function createSpracheClient(getConfig: () => SpracheConfig, fetchFn: typeof fetch = fetch) {
+export function createSpracheClient(
+  getConfig: () => SpracheConfig,
+  fetchFn: typeof fetch = fetch,
+  /** build: Commit des laufenden Bundles; geht als ?b=<commit> an JEDE Anfrage (Server-Log zeigt, welches Bundle laeuft).
+   *  Bewusst kein Header: der Server erlaubt per CORS nur Authorization und Content-Type, ein fremder Header
+   *  wuerde ALLE Anfragen im Preflight scheitern lassen. */
+  opts: { build?: string } = {},
+) {
+  const tag = (url: string) => (opts.build ? `${url}${url.includes("?") ? "&" : "?"}b=${encodeURIComponent(opts.build)}` : url);
   let token: string | null = null;
 
   async function login(): Promise<string> {
@@ -69,7 +77,7 @@ export function createSpracheClient(getConfig: () => SpracheConfig, fetchFn: typ
       throw new SpracheError("Zugangsdaten fehlen — bitte in den Einstellungen eintragen");
     }
     const base = normalizeBaseUrl(cfg.baseUrl);
-    const r = await fetchFn(`${base}/api/auth/login`, {
+    const r = await fetchFn(tag(`${base}/api/auth/login`), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ user: cfg.user, password: cfg.password }),
@@ -85,7 +93,7 @@ export function createSpracheClient(getConfig: () => SpracheConfig, fetchFn: typ
   async function post(path: string, body: Blob): Promise<Response> {
     const base = normalizeBaseUrl(getConfig().baseUrl);
     const t = token ?? (await login());
-    return fetchFn(`${base}${path}`, {
+    return fetchFn(tag(`${base}${path}`), {
       method: "POST",
       headers: { Authorization: `Bearer ${t}`, "Content-Type": body.type || "application/octet-stream" },
       body,
@@ -109,7 +117,7 @@ export function createSpracheClient(getConfig: () => SpracheConfig, fetchFn: typ
     const send = async () => {
       const base = normalizeBaseUrl(getConfig().baseUrl);
       const t = token ?? (await login());
-      return fetchFn(`${base}${path}`, {
+      return fetchFn(tag(`${base}${path}`), {
         method: "POST",
         headers: { Authorization: `Bearer ${t}`, "Content-Type": contentType },
         body,
@@ -177,7 +185,7 @@ export function createSpracheClient(getConfig: () => SpracheConfig, fetchFn: typ
       const base = normalizeBaseUrl(getConfig().baseUrl);
       const t = token ?? (await login());
       const q = seit === undefined ? "" : `?seit=${encodeURIComponent(String(seit))}`;
-      return fetchFn(`${base}/api/verlauf${q}`, { method: "GET", headers: { Authorization: `Bearer ${t}` } });
+      return fetchFn(tag(`${base}/api/verlauf${q}`), { method: "GET", headers: { Authorization: `Bearer ${t}` } });
     };
     let r = await send();
     if (r.status === 401) {

@@ -13,7 +13,10 @@ import React, { useEffect, useRef } from "react";
 
 export type OrbPhase = "idle" | "listening" | "recording" | "sending" | "playing";
 
-const HUE: Record<OrbPhase, number> = { idle: 197, listening: 178, recording: 190, sending: 42, playing: 207 };
+/** Genau vier Zustaende, per Farbe, Label und Animation unterscheidbar. */
+export type OrbState = "aus" | "hoert" | "denkt" | "spricht";
+
+const HUE: Record<OrbState, number> = { aus: 210, hoert: 145, denkt: 215, spricht: 268 };
 const DOTS = 620;
 
 interface Pt { x: number; y: number; z: number }
@@ -27,26 +30,28 @@ function fibonacciSphere(n: number): Pt[] {
   });
 }
 
-/** Wirksamer Pegel 0..1 je Phase. t in Sekunden. */
-export function effectiveLevel(phase: OrbPhase, level: number, t: number): number {
-  const mic = Math.min(1, Math.max(0, level) * 4);
-  switch (phase) {
-    case "recording":
-    case "listening":
-      return mic;
-    case "playing":
-      return 0.38 + 0.22 * Math.sin(t * 7.3) * Math.sin(t * 2.1 + 1) + 0.1 * Math.sin(t * 13.7);
-    case "sending":
-      return 0.12 + 0.06 * Math.sin(t * 3);
+/**
+ * Wirksamer Pegel 0..1. hoert: der ECHTE Mikrofonpegel (bewegt sich nichts, kommt kein Ton an).
+ * spricht: der echte Wiedergabepegel, sonst (kein Pegelabgriff moeglich) eine ruhige synthetische Bewegung.
+ */
+export function effectiveLevel(state: OrbState, level: number, levelReal: boolean, t: number): number {
+  const v = Math.min(1, Math.max(0, level));
+  switch (state) {
+    case "hoert":
+      return Math.min(1, v * 4);
+    case "spricht":
+      return levelReal ? Math.min(1, v * 3) : 0.38 + 0.22 * Math.sin(t * 7.3) * Math.sin(t * 2.1 + 1) + 0.1 * Math.sin(t * 13.7);
+    case "denkt":
+      return 0.1 + 0.04 * Math.sin(t * 3);
     default:
-      return 0.06 + 0.03 * Math.sin(t * 1.4);
+      return 0.04;
   }
 }
 
-export default function Orb({ phase, level, dim = false }: { phase: OrbPhase; level: number; dim?: boolean }) {
+export default function Orb({ state, level, levelReal = true }: { state: OrbState; level: number; levelReal?: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const live = useRef({ phase, level, dim });
-  live.current = { phase, level, dim };
+  const live = useRef({ state, level, levelReal });
+  live.current = { state, level, levelReal };
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -72,10 +77,11 @@ export default function Orb({ phase, level, dim = false }: { phase: OrbPhase; le
       if (ms - last < 33) return; // ~30 fps, schont Uhr und Akku
       last = ms;
       const t = ms / 1000;
-      const { phase: ph, level: lv, dim: dm } = live.current;
-      const target = effectiveLevel(ph, lv, t);
+      const { state: ostate, level: lv, levelReal: real } = live.current;
+      const dm = ostate === "aus";
+      const target = effectiveLevel(ostate, lv, real, t);
       smooth += (target - smooth) * 0.25;
-      const hue = HUE[ph];
+      const hue = HUE[ostate];
       const cx = w / 2, cy = h / 2;
       const S = Math.min(w, h);
       const R = S * 0.23 * (1 + 0.05 * smooth);
@@ -130,7 +136,8 @@ export default function Orb({ phase, level, dim = false }: { phase: OrbPhase; le
       ctx.strokeStyle = col(70, 0.28);
       ctx.lineWidth = 1;
       ctx.beginPath(); ctx.arc(cx, cy, R * 1.02, 0, Math.PI * 2); ctx.stroke();
-      const rot = reduce ? 0 : t * (0.35 + smooth);
+      // denkt: deutlich schneller rotierender Ring; sonst ruhig, mit dem Pegel schneller
+      const rot = reduce ? 0 : ostate === "denkt" ? t * 2.4 : t * (0.35 + smooth);
       ctx.lineWidth = 2;
       ctx.strokeStyle = col(78, 0.9);
       for (const [off, span] of [[rot, 1.9], [rot + Math.PI * 1.15, 1.1]] as const) {

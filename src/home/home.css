@@ -97,3 +97,15 @@
 .orb-off svg { width: 9cqmin; height: 9cqmin; }
 .orb-off span { font: 600 2.4cqmin/1 ui-monospace, Menlo, monospace; letter-spacing: .18em; text-transform: uppercase; }
 @container home (max-width: 420px) and (max-height: 460px) { .home-listen { padding: 3px 8px; font-size: 9px; } }
+
+/* Vier Zustaende: gruen = hoert zu, blau = denkt, violett = spricht, grau = aus. Gelb nur fuer Fehler. */
+.home-listen[data-state="hoert"] { color: #22e07a; border-color: rgba(34, 224, 122, .5); box-shadow: 0 0 10px rgba(34, 224, 122, .2); }
+.home-listen[data-state="denkt"] { color: #5aa8ff; border-color: rgba(90, 168, 255, .5); box-shadow: 0 0 10px rgba(90, 168, 255, .2); }
+.home-listen[data-state="spricht"] { color: #b78cff; border-color: rgba(183, 140, 255, .55); box-shadow: 0 0 10px rgba(183, 140, 255, .25); }
+.home-listen[data-state="aus"] { color: #7f8c99; border-color: rgba(127, 140, 153, .35); }
+.home-pill[data-state="hoert"] { color: #86f0b4; }
+.home-pill[data-state="denkt"] { color: #9cc6ff; }
+.home-pill[data-state="spricht"] { color: #d2b6ff; }
+.home-pill[data-state="aus"] { color: #8d98a5; }
+.home-listen[data-state="denkt"] svg { animation: home-spin 1.2s linear infinite; }
+@keyframes home-spin { to { transform: rotate(360deg); } }

@@ -43,3 +43,8 @@
 .nav-zone { position: absolute; left: 0; right: 0; bottom: 0; height: 12px; z-index: 7; touch-action: none; display: grid; place-items: center; }
 .nav-handle { width: 54px; height: 5px; border-radius: 3px; border: 0; padding: 0; background: rgba(127, 155, 181, .55); }
 .root[data-compact] .mini-orb { width: 40px; height: 40px; bottom: 28px; right: 12px; }
+
+.toast { position: fixed; top: calc(10px + env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%); z-index: 20; padding: 8px 16px; border-radius: 999px;
+  background: rgba(10, 30, 52, .95); border: 1px solid rgba(79, 216, 255, .5); color: #bfeaff; font: 600 12px/1 ui-monospace, Menlo, monospace; letter-spacing: .08em;
+  box-shadow: 0 0 18px rgba(79, 216, 255, .25); animation: toast-in .25s ease-out; pointer-events: none; }
+@keyframes toast-in { from { opacity: 0; transform: translate(-50%, -8px); } to { opacity: 1; transform: translate(-50%, 0); } }

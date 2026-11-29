@@ -105,3 +105,25 @@ describe("verlauf", () => {
     expect(calls[1].url).toBe("https://x.ts.net:8443/api/verlauf");
   });
 });
+
+describe("Build-Kennung (?b=)", () => {
+  it("jede Anfrage traegt ?b=<commit>, auch Login und Verlauf; kein fremder Header (CORS)", async () => {
+    const calls: { url: string; init: RequestInit }[] = [];
+    const f = async (url: string, init: RequestInit) => {
+      calls.push({ url, init });
+      return url.includes("/api/auth/login") ? json(200, { token: "t" }) : json(200, []);
+    };
+    const c = createSpracheClient(() => CFG, f as unknown as typeof fetch, { build: "e6f26c4" });
+    await c.verlauf("2026-11-29T00:00:00Z");
+    await c.agentText("x", "CEO");
+    expect(calls.map((x) => x.url)).toEqual([
+      "https://x.ts.net:8443/api/auth/login?b=e6f26c4",
+      "https://x.ts.net:8443/api/verlauf?seit=2026-11-29T00%3A00%3A00Z&b=e6f26c4",
+      "https://x.ts.net:8443/api/agent?b=e6f26c4",
+    ]);
+    for (const x of calls) {
+      const names = Object.keys((x.init.headers as Record<string, string>) ?? {}).map((h) => h.toLowerCase());
+      expect(names.every((h) => ["authorization", "content-type"].includes(h))).toBe(true);
+    }
+  });
+});

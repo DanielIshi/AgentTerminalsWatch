@@ -4,19 +4,26 @@
  * zeigen dieselbe Oberflaeche, nur Kachelzahl je Seite und Groessen (Container-Queries) aendern sich.
  */
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import Orb, { type OrbPhase } from "./Orb";
+import Orb, { type OrbPhase, type OrbState } from "./Orb";
 import { fetchAmpelFirst, type Ampel } from "./ampel";
 import { capacityFor, FASSADE, paginate, ringPositions, TILES, type Tile } from "./tiles";
 import "./home.css";
 
 export interface HomeProps {
   phase: OrbPhase;
-  level: number;
   agent: string;
   agents: { id: string; label: string }[];
   onAgent: (id: string) => void;
-  /** Freihand an oder Aufnahme laeuft; sonst hoert die App nicht zu und das Mikrofon ist frei. */
-  listening: boolean;
+  /** Genau einer von vier Zustaenden: aus, hoert, denkt, spricht. */
+  uiState: OrbState;
+  /** Pegel fuer die Entitaet (Mikrofon bei hoert, Wiedergabe bei spricht). */
+  orbLevel: number;
+  /** false: kein echter Wiedergabepegel verfuegbar (synthetische Bewegung). */
+  orbLevelReal?: boolean;
+  /** Hinweis in Rot/Grau, z.B. "Mikrofon empfängt nichts". */
+  micHint?: string;
+  /** Hinweis zur Geraete-Erkennung (z.B. "nutze Server"). */
+  liveHint?: string;
   statusText: string;
   orbLabel: string;
   orbDisabled: boolean;
@@ -103,6 +110,8 @@ export default function Home(p: HomeProps) {
   const agentLabel = p.agents.find((a) => a.id === p.agent)?.label ?? p.agent;
   // Was Daniel spricht: live (Wort fuer Wort), danach der erkannte Text; darunter die Antwort.
   const du = p.liveText || p.textIn;
+  const listening = p.uiState !== "aus";
+  const stateName = { aus: "hört nicht zu", hoert: "hört zu", denkt: "denkt …", spricht: "spricht" }[p.uiState];
 
   return (
     <div className="home" ref={rootRef} data-phase={p.phase}>
@@ -115,12 +124,12 @@ export default function Home(p: HomeProps) {
             ))}
           </select>
         </span>
-        <span className="home-listen" data-on={p.listening ? "1" : undefined} data-testid="listen-state">
+        <span className="home-listen" data-state={p.uiState} data-testid="listen-state">
           <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
             <path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0M12 17v4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-            {!p.listening && <path d="M4 4l16 16" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />}
+            {!listening && <path d="M4 4l16 16" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />}
           </svg>
-          {p.listening ? "hört zu" : "hört nicht zu"}
+          {stateName}
         </span>
       </header>
 
@@ -128,8 +137,8 @@ export default function Home(p: HomeProps) {
         {p.textOut && <div className="home-reply" data-testid="reply-text">{p.textOut}</div>}
       </div>
 
-      <div className="stage" data-listening={p.listening ? "1" : undefined} onPointerDown={onDown} onPointerUp={onUp} onPointerCancel={() => (swipe.current = null)}>
-        <Orb phase={p.phase} level={p.level} dim={!p.listening} />
+      <div className="stage" data-state={p.uiState} onPointerDown={onDown} onPointerUp={onUp} onPointerCancel={() => (swipe.current = null)}>
+        <Orb state={p.uiState} level={p.orbLevel} levelReal={p.orbLevelReal ?? true} />
         <div className="field">
           <button
             className="orb-hit"
@@ -139,7 +148,7 @@ export default function Home(p: HomeProps) {
             onContextMenu={(e) => e.preventDefault()}
             {...p.orbHandlers}
           />
-          {!p.listening && (
+          {!listening && (
             <div className="orb-off" aria-hidden="true" data-testid="orb-off">
               <svg viewBox="0 0 24 24">
                 <path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0M12 17v4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
@@ -178,7 +187,9 @@ export default function Home(p: HomeProps) {
         ) : (
           !p.error && <div className="home-hint">{p.orbLabel}</div>
         )}
-        <span className="home-pill"><b>{agentLabel.toUpperCase()}</b><i />{p.statusText}</span>
+        <span className="home-pill" data-state={p.uiState}><b>{agentLabel.toUpperCase()}</b><i />{p.statusText}</span>
+        {p.micHint && <div className="home-err" data-testid="mic-hint">{p.micHint}</div>}
+        {p.liveHint && <div className="home-hint" data-testid="live-hint">{p.liveHint}</div>}
         {p.latencyLine && <div className="home-lat" data-testid="latency">{p.latencyLine}</div>}
         {p.error && <div className="home-err">{p.error}</div>}
         {p.info && !p.error && <div className="home-info">{p.info}</div>}

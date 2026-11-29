@@ -11,8 +11,8 @@ afterEach(() => {
 });
 
 const base: HomeProps = {
-  phase: "idle", level: 0, agent: "CEO", agents: [{ id: "CEO", label: "CEO" }], onAgent: () => undefined,
-  listening: true, statusText: "Bereit", orbLabel: "Tippen: Freihand an", orbDisabled: false,
+  phase: "idle", agent: "CEO", agents: [{ id: "CEO", label: "CEO" }], onAgent: () => undefined,
+  uiState: "hoert", orbLevel: 0, statusText: "Hört zu", orbLabel: "Tippen: Freihand an", orbDisabled: false,
   orbHandlers: {}, textIn: "", textOut: "", liveText: "", latencyLine: "", quelle: "", error: "", info: "", onTile: () => undefined,
 };
 

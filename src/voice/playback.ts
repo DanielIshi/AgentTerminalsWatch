@@ -43,6 +43,40 @@ export interface PlayOptions {
   rate?: number;
   /** Zugriff auf das laufende Element (Stoppen, z.B. durch Tipp/Barge-in). */
   ref?: { current: HTMLAudioElement | null };
+  /** Echter Wiedergabepegel (RMS 0..1) etwa alle 50 ms, fuer die Wellenform im Zustand SPRICHT. */
+  onLevel?: (rms: number) => void;
+}
+
+/** Haengt einen Analysator an das Audio-Element; liefert die Aufraeum-Funktion. Ohne WebAudio: keine Pegel. */
+function meterElement(el: HTMLAudioElement, onLevel: (v: number) => void): () => void {
+  try {
+    const Ctor = (globalThis as any).AudioContext ?? (globalThis as any).webkitAudioContext;
+    if (!Ctor) return () => undefined;
+    // captureStream statt createMediaElementSource: der Analysator liest nur mit, die Wiedergabe selbst
+    // bleibt unberuehrt (ein gesperrter AudioContext darf sie nie stumm machen).
+    const cap = (el as any).captureStream ?? (el as any).mozCaptureStream;
+    if (typeof cap !== "function") return () => undefined;
+    const ctx = new Ctor();
+    const src = ctx.createMediaStreamSource(cap.call(el));
+    const an = ctx.createAnalyser();
+    an.fftSize = 512;
+    src.connect(an);
+    void ctx.resume?.();
+    const buf = new Float32Array(an.fftSize);
+    const iv = setInterval(() => {
+      an.getFloatTimeDomainData(buf);
+      let sum = 0;
+      for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+      onLevel(Math.sqrt(sum / buf.length));
+    }, 50);
+    return () => {
+      clearInterval(iv);
+      onLevel(0);
+      void ctx.close?.();
+    };
+  } catch {
+    return () => undefined;
+  }
 }
 
 export async function playAudioB64(b64: string, mime: string, o: PlayOptions = {}): Promise<void> {
@@ -63,8 +97,12 @@ export async function playAudioB64(b64: string, mime: string, o: PlayOptions = {
     if (o.ref) o.ref.current = el;
     if (o.rate) el.playbackRate = o.rate;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let safety: ReturnType<typeof setTimeout> | null = null;
+    const stopMeter = o.onLevel ? meterElement(el, o.onLevel) : () => undefined;
     const done = () => {
+      stopMeter();
       if (timer) clearTimeout(timer);
+      if (safety) clearTimeout(safety);
       URL.revokeObjectURL(url);
       if (o.ref && o.ref.current === el) o.ref.current = null;
     };
@@ -78,6 +116,14 @@ export async function playAudioB64(b64: string, mime: string, o: PlayOptions = {
     };
     el.play().then(
       () => {
+        // Sicherung: kommt 'ended' nie (haengende Wiedergabe), geht es trotzdem weiter, sonst bliebe die App im
+        // Zustand SPRICHT/DENKT stehen und hoerte nie wieder zu.
+        const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 120;
+        safety = setTimeout(() => {
+          done();
+          el.pause();
+          resolve();
+        }, (dur * 1000) / (el.playbackRate || 1) + 5000);
         // Laeuft die Zeit nicht, ist es stumm/blockiert, auch wenn play() erfolgreich meldet.
         timer = setTimeout(() => {
           if (el.currentTime === 0 && !el.paused) {

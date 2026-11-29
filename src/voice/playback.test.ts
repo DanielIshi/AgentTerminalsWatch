@@ -14,6 +14,9 @@ class FakeAudio {
   paused = true;
   playbackRate = 1;
   src: string;
+  captureStream() {
+    return {};
+  }
   playImpl: () => Promise<void> = async () => {
     if (FakeAudio.failPlay) throw new Error(FakeAudio.failPlay);
     this.paused = false;
@@ -106,6 +109,52 @@ describe("playAudioB64", () => {
     await vi.advanceTimersByTimeAsync(1000);
     FakeAudio.last.onended!();
     await p;
+  });
+});
+
+describe("Sicherung gegen haengende Wiedergabe", () => {
+  it("kommt 'ended' nie, geht es nach Dauer + 5 s trotzdem weiter (App bleibt nicht in SPRICHT stehen)", async () => {
+    const p = playAudioB64(B64, "audio/mpeg", { plugin: okPlugin() });
+    await vi.advanceTimersByTimeAsync(0);
+    FakeAudio.last.currentTime = 1; // laeuft, aber 'ended' kommt nie
+    await vi.advanceTimersByTimeAsync(1600);
+    let fertig = false;
+    void p.then(() => (fertig = true));
+    await vi.advanceTimersByTimeAsync(2000 + 5000);
+    expect(fertig).toBe(true);
+  });
+});
+
+describe("onLevel (echter Wiedergabepegel)", () => {
+  it("liefert den RMS-Pegel waehrend der Wiedergabe und 0 am Ende", async () => {
+    const levels: number[] = [];
+    class FakeCtx {
+      destination = {};
+      createMediaStreamSource() { return { connect: () => undefined }; }
+      createAnalyser() {
+        return { fftSize: 512, connect: () => undefined, getFloatTimeDomainData: (b: Float32Array) => b.fill(0.1) };
+      }
+      resume = async () => undefined;
+      close = async () => undefined;
+    }
+    vi.stubGlobal("AudioContext", FakeCtx);
+    const p = playAudioB64(B64, "audio/mpeg", { plugin: okPlugin(), onLevel: (v) => levels.push(v) });
+    await vi.advanceTimersByTimeAsync(200);
+    FakeAudio.last.currentTime = 1;
+    expect(levels.some((v) => Math.abs(v - 0.1) < 1e-6)).toBe(true);
+    FakeAudio.last.onended!();
+    await p;
+    expect(levels[levels.length - 1]).toBe(0);
+  });
+  it("ohne WebAudio keine Pegel, aber die Wiedergabe laeuft", async () => {
+    vi.stubGlobal("AudioContext", undefined);
+    const levels: number[] = [];
+    const p = playAudioB64(B64, "audio/mpeg", { plugin: okPlugin(), onLevel: (v) => levels.push(v) });
+    await vi.advanceTimersByTimeAsync(100);
+    FakeAudio.last.currentTime = 1;
+    FakeAudio.last.onended!();
+    await expect(p).resolves.toBeUndefined();
+    expect(levels).toEqual([]);
   });
 });
 

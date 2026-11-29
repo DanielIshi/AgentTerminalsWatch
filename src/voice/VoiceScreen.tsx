@@ -5,6 +5,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Preferences } from "@capacitor/preferences";
 import { Capacitor } from "@capacitor/core";
+import { APP_COMMIT } from "../buildInfo";
 import { KeepAwake } from "@capacitor-community/keep-awake";
 import "./voice.css";
 import { AGENTEN, createSpracheClient, normalizeBaseUrl, type SpracheConfig } from "./api";
@@ -14,6 +15,7 @@ import { MicSession, watchAppActivity } from "./micLifecycle";
 import { LiveSession, LiveStt, type LiveResult } from "./liveStt";
 import { formatLatenz, runTurn, type Quelle } from "./turn";
 import { describeAudio, playAudioB64 } from "./playback";
+import type { OrbState } from "../home/Orb";
 import { DEFAULT_BASE_URL, loadSettings, saveSettings, type VoiceMode, type VoiceSettings } from "./settings";
 import { createVad, DEFAULT_VAD } from "./vad";
 import Home from "../home/Home";
@@ -52,9 +54,14 @@ export interface VoiceScreenProps {
   onTile?: (t: Tile) => void;
   /** true, solange der Vorleser spricht: Freihand hoert dann nicht zu (kein Eigenecho) und setzt danach von selbst fort. */
   suspendListening?: boolean;
+  /** Der Vorleser spricht (CEO-Nachricht aus dem Verlauf): Zustand SPRICHT, Pegel = Wiedergabepegel. */
+  externalSpeaking?: boolean;
+  externalLevel?: number;
+  /** Tipp waehrend des Vorlesens: Vorlesen stoppen. */
+  onStopSpeaking?: () => void;
 }
 
-function VoiceInner({ settingsSignal = 0, onState, onTile, suspendListening = false }: VoiceScreenProps) {
+function VoiceInner({ settingsSignal = 0, onState, onTile, suspendListening = false, externalSpeaking = false, externalLevel = 0, onStopSpeaking }: VoiceScreenProps) {
   const [settings, setSettings] = useState<VoiceSettings>(EMPTY);
   const [loaded, setLoaded] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -69,6 +76,9 @@ function VoiceInner({ settingsSignal = 0, onState, onTile, suspendListening = fa
   const [latencyLine, setLatencyLine] = useState("");
   const [quelle, setQuelle] = useState<Quelle | "">("");
   const [audioLine, setAudioLine] = useState("");
+  const [outLevel, setOutLevel] = useState(0);
+  const [micHint, setMicHint] = useState("");
+  const [liveHint, setLiveHint] = useState("");
 
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
@@ -76,6 +86,14 @@ function VoiceInner({ settingsSignal = 0, onState, onTile, suspendListening = fa
   const wasFreihand = useRef(false);
   const suspendedFreihand = useRef(false);
   const autoStarted = useRef(false);
+  const turnRef = useRef(0); // laufender Gespraechszug; Abbrechen macht seine Ergebnisse ungueltig
+  const pressCtx = useRef<"normal" | "speaking" | "thinking">("normal");
+  const quietMs = useRef(0);
+  const recMs = useRef(0);
+  const recPeak = useRef(0);
+  const liveTextRef = useRef("");
+  const extSpeakRef = useRef(false);
+  extSpeakRef.current = externalSpeaking;
   const liveRef = useRef<LiveSession | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const timerRef = useRef<number | null>(null);
@@ -88,10 +106,14 @@ function VoiceInner({ settingsSignal = 0, onState, onTile, suspendListening = fa
 
   const client = useMemo(
     () =>
-      createSpracheClient((): SpracheConfig => {
-        const s = settingsRef.current;
-        return { baseUrl: s.baseUrl, user: s.user, password: s.password };
-      }),
+      createSpracheClient(
+        (): SpracheConfig => {
+          const s = settingsRef.current;
+          return { baseUrl: s.baseUrl, user: s.user, password: s.password };
+        },
+        fetch,
+        { build: APP_COMMIT },
+      ),
     [],
   );
 
@@ -136,7 +158,17 @@ function VoiceInner({ settingsSignal = 0, onState, onTile, suspendListening = fa
   const startLive = () => {
     void abortLive();
     setLiveText("");
-    const s = new LiveSession(LiveStt, { onPartial: (t) => setLiveText(t) });
+    liveTextRef.current = "";
+    setLiveHint("");
+    recMs.current = 0;
+    recPeak.current = 0;
+    const s = new LiveSession(LiveStt, {
+      onPartial: (t) => {
+        liveTextRef.current = t;
+        setLiveText(t);
+        setLiveHint("");
+      },
+    });
     liveRef.current = s;
     void s.begin().then((ok) => {
       if (!ok && liveRef.current === s) liveRef.current = null;
@@ -167,23 +199,27 @@ function VoiceInner({ settingsSignal = 0, onState, onTile, suspendListening = fa
   const spielen = useCallback(async (b64: string, mime: string): Promise<void> => {
     if (!b64) return;
     try {
-      await playAudioB64(b64, mime, { ref: audioRef, onDiag: (d) => setAudioLine(describeAudio(d)) });
+      await playAudioB64(b64, mime, { ref: audioRef, onDiag: (d) => setAudioLine(describeAudio(d)), onLevel: setOutLevel });
     } catch (e) {
       setError(String((e as Error)?.message ?? e));
     }
+    setOutLevel(0);
   }, []);
 
   const startFreihandRunde = useCallback(async () => {
     if (!freihandRef.current) return;
     try {
       const mic = await ensureMic();
+      if (timerRef.current !== null || !freihandRef.current) return; // laeuft schon (z.B. nach Tipp-Stopp)
       const vad = createVad(DEFAULT_VAD);
       mic.start();
       setPhase("listening");
+      quietMs.current = 0;
       stopTimer();
       timerRef.current = window.setInterval(async () => {
         const lvl = mic.level();
         setLevel(lvl);
+        watchLevel(lvl);
         const ev = vad.step(lvl, FRAME_MS);
         if (ev === "speech_start") {
           setPhase("recording");
@@ -211,6 +247,8 @@ function VoiceInner({ settingsSignal = 0, onState, onTile, suspendListening = fa
 
   const senden = useCallback(
     async (blob: Blob, live: LiveResult | null = null) => {
+      const my = ++turnRef.current;
+      const gueltig = () => turnRef.current === my; // false nach Abbrechen
       setPhase("sending");
       setError("");
       setLevel(0);
@@ -227,19 +265,23 @@ function VoiceInner({ settingsSignal = 0, onState, onTile, suspendListening = fa
           audio: blob,
           live,
           onText: (t, q) => {
+            if (!gueltig()) return;
             setTextIn(t);
             setQuelle(q);
             setLiveText("");
           },
-          onReply: (t) => setTextOut(t),
+          onReply: (t) => gueltig() && setTextOut(t),
         });
+        if (!gueltig()) return; // abgebrochen: nichts mehr anzeigen oder abspielen
         setLatencyLine(formatLatenz(r.latenz));
         if (r.ttsFehler) setError(`Sprachausgabe: ${r.ttsFehler}`);
         setPhase("playing");
         await spielen(r.audio_b64, r.audio_mime);
       } catch (e) {
+        if (!gueltig()) return;
         setError(String((e as Error).message ?? e));
       }
+      if (!gueltig()) return;
       setPhase("idle");
       if (freihandRef.current) void startFreihandRunde();
     },
@@ -264,7 +306,11 @@ function VoiceInner({ settingsSignal = 0, onState, onTile, suspendListening = fa
       setPhase("recording");
       startLive();
       stopTimer();
-      timerRef.current = window.setInterval(() => setLevel(mic.level()), FRAME_MS);
+      timerRef.current = window.setInterval(() => {
+        const lvl = mic.level();
+        setLevel(lvl);
+        watchLevel(lvl);
+      }, FRAME_MS);
     } catch (e) {
       setError(String((e as Error).message ?? e));
     }
@@ -293,10 +339,69 @@ function VoiceInner({ settingsSignal = 0, onState, onTile, suspendListening = fa
     }
   };
 
+  const haptic = () => {
+    try {
+      navigator.vibrate?.(20); // braucht die VIBRATE-Berechtigung der APK (ab 1.5)
+    } catch {
+      /* keine Haptik verfuegbar */
+    }
+  };
+  const stopPlayback = () => {
+    const a = audioRef.current;
+    if (a && !a.paused) {
+      a.pause();
+      a.dispatchEvent(new Event("ended")); // loest die wartende Wiedergabe auf
+    }
+    onStopSpeaking?.();
+    setOutLevel(0);
+  };
+  const cancelTurn = () => {
+    turnRef.current++; // Ergebnisse des laufenden Zugs werden verworfen
+    phaseRef.current = "idle";
+    setPhase("idle");
+    setLevel(0);
+    setLiveText("");
+  };
+  const ensureListening = async () => {
+    freihandRef.current = true;
+    setFreihandAktiv(true);
+    setError("");
+    if (phaseRef.current === "idle" && timerRef.current === null) await startFreihandRunde();
+  };
+  // Echter Pegel: bewegt sich nichts, kommt kein Ton an -> nach 3 s Hinweis. Fehlen Live-Woerter trotz Pegel -> Hinweis.
+  const watchLevel = (lvl: number) => {
+    if (lvl > 0.0004) {
+      if (quietMs.current >= 3000) setMicHint("");
+      quietMs.current = 0;
+    } else {
+      quietMs.current += FRAME_MS;
+      if (quietMs.current === 3000) setMicHint("Mikrofon empfängt nichts");
+    }
+    if (phaseRef.current === "recording") {
+      recMs.current += FRAME_MS;
+      recPeak.current = Math.max(recPeak.current, lvl);
+      if (recMs.current === 1500 && !liveTextRef.current && recPeak.current > 0.02) {
+        setLiveHint("Erkennung auf dem Gerät nicht verfügbar, nutze Server");
+      }
+    }
+  };
+
   // --- Die Entitaet: Tipp schaltet Freihand an/aus, langes Druecken (>= 350 ms) ist Halten-zum-Sprechen ---
   const orbDown = async (ev: React.PointerEvent) => {
     pressing.current = true;
     holdStart.current = Date.now();
+    // Ein Tipp wirkt IMMER sofort sichtbar: waehrend SPRICHT stoppt er die Wiedergabe, waehrend DENKT bricht er ab;
+    // danach hoert die App wieder zu (in orbUp).
+    const spricht = phaseRef.current === "playing" || extSpeakRef.current;
+    const denkt = phaseRef.current === "sending";
+    if (spricht || denkt) {
+      pressCtx.current = spricht ? "speaking" : "thinking";
+      haptic();
+      if (spricht) stopPlayback();
+      else cancelTurn();
+      return;
+    }
+    pressCtx.current = "normal";
     if (freihandRef.current) {
       pressWasFreihand.current = true; // laeuft Freihand, ist jede Beruehrung ein Ausschalten
       return;
@@ -308,8 +413,14 @@ function VoiceInner({ settingsSignal = 0, onState, onTile, suspendListening = fa
     const wasPressing = pressing.current;
     pressing.current = false;
     if (!wasPressing) return;
+    if (pressCtx.current !== "normal") {
+      pressCtx.current = "normal";
+      await ensureListening();
+      return;
+    }
     if (pressWasFreihand.current) {
       pressWasFreihand.current = false;
+      haptic();
       await toggleFreihand();
       return;
     }
@@ -323,9 +434,10 @@ function VoiceInner({ settingsSignal = 0, onState, onTile, suspendListening = fa
       void abortLive();
       setPhase("idle");
     } else if (phaseRef.current !== "idle" && phaseRef.current !== "playing") {
-      return; // sending o.ae.: Tipp ignorieren
+      return;
     }
     setInfo("");
+    haptic();
     await toggleFreihand();
   };
 
@@ -481,23 +593,32 @@ function VoiceInner({ settingsSignal = 0, onState, onTile, suspendListening = fa
     );
   }
 
-  // Hoert die App zu? Freihand an, oder gerade eine Aufnahme/Antwort. Sonst ist das Mikrofon frei.
-  const listening = freihandAktiv || phase !== "idle";
-  const statusText = !listening ? "Hört nicht zu" : PHASE_TEXT[phase];
-  const orbLabel = freihandAktiv ? "Tippen: Freihand aus" : phase === "recording" ? "Loslassen zum Senden" : "Tippen: Freihand an · Halten: sprechen";
+  // Genau vier Zustaende: aus, hoert, denkt, spricht.
+  const spricht = phase === "playing" || externalSpeaking;
+  const uiState: OrbState = spricht ? "spricht" : phase === "sending" ? "denkt" : freihandAktiv || phase !== "idle" ? "hoert" : "aus";
+  const orbLevel = spricht ? (externalSpeaking ? externalLevel : outLevel) : level;
+  const statusText = { aus: "Hört nicht zu", hoert: phase === "recording" ? "Ich höre dich …" : "Hört zu", denkt: "Denkt nach …", spricht: "Spricht" }[uiState];
+  const orbLabel = {
+    aus: "Tippen: Freihand an · Halten: sprechen",
+    hoert: freihandAktiv ? "Tippen: Freihand aus" : "Loslassen zum Senden",
+    denkt: "Tippen: abbrechen",
+    spricht: "Tippen: stoppen",
+  }[uiState];
 
   return (
     <div className="vs vs-home">
       <Home
         phase={phase}
-        level={level}
         agent={settings.agent}
         agents={AGENTEN.map((a) => ({ id: a.id, label: a.label }))}
         onAgent={setAgent}
-        listening={listening}
+        uiState={uiState}
+        orbLevel={orbLevel}
+        micHint={uiState === "hoert" ? micHint : ""}
+        liveHint={uiState === "hoert" ? liveHint : ""}
         statusText={statusText}
         orbLabel={orbLabel}
-        orbDisabled={phase === "sending"}
+        orbDisabled={false}
         orbHandlers={{
           onPointerDown: orbDown,
           onPointerUp: orbUp,

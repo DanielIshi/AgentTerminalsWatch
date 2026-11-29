@@ -79,7 +79,7 @@ export default function Root() {
         if (!c) throw new Error("Vorlesen: keine Zugangsdaten");
         return c.tts(t);
       },
-      play: (a) => playAudioB64(a.audio_b64, a.audio_mime, { ref: ttsAudio, onDiag: (d) => setAudioInfo(describeAudio(d)) }),
+      play: (a) => playAudioB64(a.audio_b64, a.audio_mime, { ref: ttsAudio, onDiag: (d) => setAudioInfo(describeAudio(d)), onLevel: setTtsLevel }),
       // Nicht vorlesen, solange Daniel spricht/aufnimmt oder eine eigene Antwort laeuft; danach nachholen.
       isBusy: () => ["recording", "sending", "playing"].includes(voiceRef.current.phase),
       enabled: () => vorlesenRef.current,
@@ -88,9 +88,33 @@ export default function Root() {
   }
   const vorleser = vorleserRef.current;
   const feed = useCeoFeed(client, (e) => vorleser.enqueue(e.text));
+  // Tipp auf die Entitaet waehrend des Vorlesens: stoppen und Rest verwerfen.
+  const stopReading = useCallback(() => {
+    vorleser.clear();
+    ttsAudio.current?.pause();
+    ttsAudio.current?.dispatchEvent(new Event("ended"));
+  }, [vorleser]);
   const [vorleseFehler, setVorleseFehler] = useState("");
   const [audioInfo, setAudioInfo] = useState("");
   const [readingAloud, setReadingAloud] = useState(false);
+  const [ttsLevel, setTtsLevel] = useState(0);
+  const [toast, setToast] = useState("");
+
+  // "Update geladen": nach einem OTA-Wechsel kurz anzeigen, welcher Stand jetzt laeuft.
+  useEffect(() => {
+    let last: string | null = null;
+    try {
+      last = localStorage.getItem("atw.lastCommit");
+      localStorage.setItem("atw.lastCommit", APP_COMMIT);
+    } catch {
+      /* ohne Speicher kein Hinweis */
+    }
+    if (last && last !== APP_COMMIT) {
+      setToast(`Update geladen (build ${APP_COMMIT})`);
+      const t = window.setTimeout(() => setToast(""), 4500);
+      return () => window.clearTimeout(t);
+    }
+  }, []);
 
   // Die Antwort auf Daniels eigene Frage kommt schon per Rundlauf: nicht noch einmal vorlesen.
   useEffect(() => {
@@ -164,8 +188,9 @@ export default function Root() {
 
   return (
     <div className="root" data-compact={compact || undefined}>
+      {toast && <div className="toast" role="status">{toast}</div>}
       <main className="root-main">
-        <VoiceScreen hidden={!home} settingsSignal={settingsSignal} onState={onState} onTile={openTile} suspendListening={readingAloud} />
+        <VoiceScreen hidden={!home} settingsSignal={settingsSignal} onState={onState} onTile={openTile} suspendListening={readingAloud} externalSpeaking={readingAloud} externalLevel={ttsLevel} onStopSpeaking={stopReading} />
         {!home && (
           <section className="ov" aria-label={view.id === "url" ? view.title : view.id}>
             {view.id === "agents" && <div className="ov-body ov-dark"><App /></div>}

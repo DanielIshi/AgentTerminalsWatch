@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Preferences } from "@capacitor/preferences";
 import { createSpracheClient, type SpracheConfig } from "../voice/api";
 import { loadSettings } from "../voice/settings";
+import { APP_COMMIT } from "../buildInfo";
 import { istDaniel, mergeVerlauf, parseVerlauf, toMs, VerlaufPoller, type Eintrag, type PollStatus } from "./verlauf";
 
 export interface ChatClient {
@@ -37,7 +38,7 @@ export function useSpracheClient(): (ChatClient & { tts: ReturnType<typeof creat
   }, []);
   const [client, setClient] = useState<ReturnType<typeof createSpracheClient> | null>(null);
   useEffect(() => {
-    setClient(ready ? createSpracheClient(() => cfg.current) : null);
+    setClient(ready ? createSpracheClient(() => cfg.current, fetch, { build: APP_COMMIT }) : null);
   }, [ready]);
   return client;
 }
