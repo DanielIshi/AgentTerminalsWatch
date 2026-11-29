@@ -4,7 +4,7 @@
  * DARUEBER; der Voice-Bildschirm bleibt dabei eingehaengt (nur ausgeblendet), damit ein
  * laufendes Gespraech nicht abbricht. Ein Mini-Orb zeigt den Zustand und fuehrt zurueck.
  */
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import App from "./App";
 import VoiceScreen, { type VoiceState } from "./voice/VoiceScreen";
 import { pickEmbeddable, resolveTileUrls, type Tile } from "./home/tiles";
@@ -12,6 +12,7 @@ import { APP_BUILT, APP_COMMIT } from "./buildInfo";
 import { useOta } from "./ota/useOta";
 import ChatView from "./chat/ChatView";
 import { useCeoFeed, useSpracheClient } from "./chat/useCeoFeed";
+import { istDaniel } from "./chat/verlauf";
 import { Vorleser } from "./chat/vorleser";
 import { describeAudio, playAudioB64 } from "./voice/playback";
 import "./voice/voice.css";
@@ -183,6 +184,15 @@ export default function Root() {
     return () => window.clearTimeout(t);
   }, [navOpen]);
 
+  const agentReplies = useMemo(
+    () => feed.items.filter((e) => !istDaniel(e.von)).map((e) => e.text).filter(Boolean),
+    [feed.items],
+  );
+  const userMessages = useMemo(
+    () => feed.items.filter((e) => istDaniel(e.von)).map((e) => e.text).filter(Boolean),
+    [feed.items],
+  );
+
   const home = view.id === "home";
   const current = home ? "home" : view.id === "url" ? "" : view.id;
 
@@ -190,7 +200,7 @@ export default function Root() {
     <div className="root" data-compact={compact || undefined}>
       {toast && <div className="toast" role="status">{toast}</div>}
       <main className="root-main">
-        <VoiceScreen hidden={!home} settingsSignal={settingsSignal} onState={onState} onTile={openTile} suspendListening={readingAloud} externalSpeaking={readingAloud} externalLevel={ttsLevel} onStopSpeaking={stopReading} />
+        <VoiceScreen hidden={!home} settingsSignal={settingsSignal} onState={onState} onTile={openTile} suspendListening={readingAloud} externalSpeaking={readingAloud} externalLevel={ttsLevel} onStopSpeaking={stopReading} agentReplies={agentReplies} userMessages={userMessages} />
         {!home && (
           <section className="ov" aria-label={view.id === "url" ? view.title : view.id}>
             {view.id === "agents" && <div className="ov-body ov-dark"><App /></div>}

@@ -30,6 +30,10 @@ export interface HomeProps {
   orbHandlers: React.HTMLAttributes<HTMLButtonElement>;
   textIn: string;
   textOut: string;
+  /** Verlauf der Agent-Antworten (oben rotierbar). */
+  agentReplies?: string[];
+  /** Verlauf der Daniel-Nachrichten (unten rotierbar). */
+  userMessages?: string[];
   /** Teilergebnis des Geraete-Erkenners, waehrend gesprochen wird. */
   liveText: string;
   /** z.B. "Gerät 1. Wort 380 ms · Agent 2,1 s · gesamt 4,6 s" */
@@ -107,8 +111,32 @@ export default function Home(p: HomeProps) {
     }
   };
 
-  // Was Daniel spricht: live (Wort fuer Wort), danach der erkannte Text; darunter die Antwort.
-  const du = p.liveText || p.textIn;
+  // Verlauf oben (Agent) & unten (Daniel): Standard = neueste Nachricht, mit Pfeilen/Tasten rotierbar.
+  const replies = p.agentReplies && p.agentReplies.length > 0 ? p.agentReplies : (p.textOut ? [p.textOut] : []);
+  const myMsgs = p.userMessages && p.userMessages.length > 0 ? p.userMessages : (p.textIn ? [p.textIn] : []);
+  const [replyOffset, setReplyOffset] = useState(0); // 0 = neueste, 1 = vorletzte, ...
+  const [userOffset, setUserOffset] = useState(0);
+  useEffect(() => { setReplyOffset(0); }, [replies.length, replies[replies.length - 1]]);
+  useEffect(() => { setUserOffset(0); }, [myMsgs.length, myMsgs[myMsgs.length - 1]]);
+
+  const replyIdx = replies.length ? Math.max(0, replies.length - 1 - Math.min(replyOffset, replies.length - 1)) : -1;
+  const shownReply = replyIdx >= 0 ? replies[replyIdx] : "";
+  const userIdx = myMsgs.length ? Math.max(0, myMsgs.length - 1 - Math.min(userOffset, myMsgs.length - 1)) : -1;
+  const shownUser = p.liveText || (userIdx >= 0 ? myMsgs[userIdx] : "");
+
+  const rotReply = (delta: number) => {
+    if (replies.length <= 1) return;
+    setReplyOffset((o) => (o + delta + replies.length) % replies.length);
+  };
+  const rotUser = (delta: number) => {
+    if (myMsgs.length <= 1) return;
+    setUserOffset((o) => (o + delta + myMsgs.length) % myMsgs.length);
+  };
+  const onRotKey = (rot: (d: number) => void) => (e: React.KeyboardEvent) => {
+    if (e.key === "ArrowLeft" || e.key === "ArrowUp") { e.preventDefault(); rot(1); }
+    else if (e.key === "ArrowRight" || e.key === "ArrowDown") { e.preventDefault(); rot(-1); }
+  };
+
   const listening = p.uiState !== "aus";
   const stateName = { aus: "hört nicht zu", hoert: "hört zu", denkt: "denkt …", spricht: "spricht" }[p.uiState];
 
@@ -132,8 +160,19 @@ export default function Home(p: HomeProps) {
         </span>
       </header>
 
-      <div className="home-ceo" data-empty={p.textOut ? undefined : "1"}>
-        {p.textOut && <div className="home-reply" data-testid="reply-text">{p.textOut}</div>}
+      <div className="home-ceo" data-empty={shownReply ? undefined : "1"} tabIndex={shownReply ? 0 : undefined} onKeyDown={onRotKey(rotReply)} aria-label="Agent-Antworten (Pfeiltasten zum Durchblättern)">
+        {shownReply && (
+          <div className="home-rot">
+            {replies.length > 1 && (
+              <button type="button" className="home-rot-btn" aria-label="Vorherige Antwort" onClick={() => rotReply(1)}>◀</button>
+            )}
+            <div className="home-reply" data-testid="reply-text">{shownReply}</div>
+            {replies.length > 1 && (
+              <button type="button" className="home-rot-btn" aria-label="Nächste Antwort" onClick={() => rotReply(-1)}>▶</button>
+            )}
+            {replies.length > 1 && <span className="home-rot-idx">{replyIdx + 1}/{replies.length}</span>}
+          </div>
+        )}
       </div>
 
       <div className="stage" data-state={p.uiState} onPointerDown={onDown} onPointerUp={onUp} onPointerCancel={() => (swipe.current = null)}>
@@ -177,11 +216,20 @@ export default function Home(p: HomeProps) {
         </div>
       </div>
 
-      <div className="home-cap" role="status">
-        {du ? (
-          <div className="home-live" data-live={p.liveText ? "1" : undefined} data-testid="du-text">
-            {du}
-            {!p.liveText && p.quelle && <small className="home-src"> · {p.quelle}</small>}
+      <div className="home-cap" role="status" tabIndex={shownUser ? 0 : undefined} onKeyDown={onRotKey(rotUser)}>
+        {shownUser ? (
+          <div className="home-rot">
+            {!p.liveText && myMsgs.length > 1 && (
+              <button type="button" className="home-rot-btn" aria-label="Vorherige eigene Nachricht" onClick={() => rotUser(1)}>◀</button>
+            )}
+            <div className="home-live" data-live={p.liveText ? "1" : undefined} data-testid="du-text">
+              {shownUser}
+              {!p.liveText && p.quelle && userOffset === 0 && <small className="home-src"> · {p.quelle}</small>}
+            </div>
+            {!p.liveText && myMsgs.length > 1 && (
+              <button type="button" className="home-rot-btn" aria-label="Nächste eigene Nachricht" onClick={() => rotUser(-1)}>▶</button>
+            )}
+            {!p.liveText && myMsgs.length > 1 && <span className="home-rot-idx">{userIdx + 1}/{myMsgs.length}</span>}
           </div>
         ) : (
           !p.error && <div className="home-hint">{p.orbLabel}</div>

@@ -60,9 +60,13 @@ export interface VoiceScreenProps {
   externalLevel?: number;
   /** Tipp waehrend des Vorlesens: Vorlesen stoppen. */
   onStopSpeaking?: () => void;
+  /** Verlauf der Agent-Antworten (oben rotierbar). */
+  agentReplies?: string[];
+  /** Verlauf der Daniel-Nachrichten (unten rotierbar). */
+  userMessages?: string[];
 }
 
-function VoiceInner({ settingsSignal = 0, onState, onTile, suspendListening = false, externalSpeaking = false, externalLevel = 0, onStopSpeaking }: VoiceScreenProps) {
+function VoiceInner({ settingsSignal = 0, onState, onTile, suspendListening = false, externalSpeaking = false, externalLevel = 0, onStopSpeaking, agentReplies = [], userMessages = [] }: VoiceScreenProps) {
   const [settings, setSettings] = useState<VoiceSettings>(EMPTY);
   const [loaded, setLoaded] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -659,6 +663,8 @@ function VoiceInner({ settingsSignal = 0, onState, onTile, suspendListening = fa
         }}
         textIn={textIn}
         textOut={textOut}
+        agentReplies={textOut && agentReplies[agentReplies.length - 1] !== textOut ? [...agentReplies, textOut] : agentReplies}
+        userMessages={textIn && userMessages[userMessages.length - 1] !== textIn ? [...userMessages, textIn] : userMessages}
         liveText={liveText}
         latencyLine={[latencyLine, audioLine].filter(Boolean).join(" · ")}
         quelle={quelle}
