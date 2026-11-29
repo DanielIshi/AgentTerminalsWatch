@@ -5,6 +5,7 @@
  */
 import { SpracheError, type Rundlauf, type SpracheAntwort } from "./api";
 import type { LiveResult } from "./liveStt";
+import type { AudioChunk } from "./audioQueue";
 
 export type Quelle = "Gerät" | "Server";
 
@@ -14,6 +15,8 @@ export interface Latenz {
   sttS?: number;
   agentS?: number;
   ttsS?: number;
+  /** Zeit bis der erste Satz Audio fertig war (satzweiser Stream). */
+  ttsErsterSatzS?: number;
   gesamtMs: number;
 }
 
@@ -25,7 +28,11 @@ export interface TurnClient {
   sprachStream?(
     audio: Blob,
     agent: string,
-    on: { onStt?: (s: { text_ein: string; dauer_stt_s?: number; weg?: string }) => void },
+    on: {
+      onStt?: (s: { text_ein: string; dauer_stt_s?: number; weg?: string }) => void;
+      onAntwortText?: (a: { text_aus: string; dauer_agent_s?: number; agent?: string; saetze?: number }) => void;
+      onAudio?: (c: AudioChunk) => void;
+    },
   ): Promise<SpracheAntwort>;
 }
 
@@ -37,6 +44,8 @@ export interface TurnResult {
   quelle: Quelle;
   latenz: Latenz;
   ttsFehler?: string;
+  /** true: das Audio ging satzweise an onAudio; audio_b64 ist leer. */
+  gestreamt?: boolean;
 }
 
 const s1 = (s: number) => s.toFixed(1).replace(".", ",") + " s";
@@ -48,7 +57,8 @@ export function formatLatenz(l: Latenz): string {
   if (l.geraetEndeMs !== null) p.push(`Gerät fertig ${ms(l.geraetEndeMs)}`);
   if (l.sttS !== undefined) p.push(`STT ${s1(l.sttS)}`);
   if (l.agentS !== undefined) p.push(`Agent ${s1(l.agentS)}`);
-  if (l.ttsS !== undefined) p.push(`TTS ${s1(l.ttsS)}`);
+  if (l.ttsErsterSatzS !== undefined) p.push(`TTS 1. Satz ${s1(l.ttsErsterSatzS)}`);
+  else if (l.ttsS !== undefined) p.push(`TTS ${s1(l.ttsS)}`);
   p.push(`gesamt ${ms(l.gesamtMs)}`);
   return p.join(" · ");
 }
@@ -60,6 +70,8 @@ export async function runTurn(o: {
   live?: LiveResult | null;
   onText: (text: string, quelle: Quelle) => void;
   onReply: (text: string) => void;
+  /** Satzweises Audio: jedes Stueck sofort weiterreichen (Warteschlange spielt es ab). */
+  onAudio?: (c: AudioChunk) => void;
   now?: () => number;
 }): Promise<TurnResult> {
   const now = o.now ?? Date.now;
@@ -80,18 +92,27 @@ export async function runTurn(o: {
     // Bevorzugt der Stream: der erkannte Text erscheint nach ca. 2 s, nicht erst mit der Antwort.
     if (o.client.sprachStream) {
       try {
+        let textGezeigt = false;
         const a = await o.client.sprachStream(o.audio, o.agent, {
           onStt: (s) => {
             text = s.text_ein.trim();
             latenz.sttS = s.dauer_stt_s;
             if (text) o.onText(text, "Server");
           },
+          // Text sofort, noch bevor das erste Audio da ist
+          onAntwortText: (t) => {
+            textGezeigt = true;
+            latenz.agentS = t.dauer_agent_s;
+            o.onReply(t.text_aus);
+          },
+          onAudio: o.onAudio,
         });
-        o.onReply(a.text_aus);
+        if (!textGezeigt) o.onReply(a.text_aus);
         latenz.agentS = a.dauer_agent_s;
         latenz.ttsS = a.dauer_tts_s;
+        latenz.ttsErsterSatzS = a.dauer_tts_erster_satz_s;
         latenz.gesamtMs = now() - t0;
-        return { textEin: text, textAus: a.text_aus, audio_b64: a.audio_b64, audio_mime: a.audio_mime, quelle, latenz };
+        return { textEin: text, textAus: a.text_aus, audio_b64: a.audio_b64, audio_mime: a.audio_mime, quelle, latenz, gestreamt: a.gestreamt };
       } catch (e) {
         // Nur "Endpunkt fehlt" faellt auf die Einzelschritte zurueck.
         if (!(e instanceof SpracheError) || e.status !== 404) throw e;

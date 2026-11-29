@@ -15,6 +15,7 @@ import { MicSession, watchAppActivity } from "./micLifecycle";
 import { LiveSession, LiveStt, type LiveResult } from "./liveStt";
 import { formatLatenz, runTurn, type Quelle } from "./turn";
 import { describeAudio, playAudioB64 } from "./playback";
+import { AudioQueue } from "./audioQueue";
 import type { OrbState } from "../home/Orb";
 import { DEFAULT_BASE_URL, loadSettings, saveSettings, type VoiceMode, type VoiceSettings } from "./settings";
 import { createVad, DEFAULT_VAD } from "./vad";
@@ -86,6 +87,7 @@ function VoiceInner({ settingsSignal = 0, onState, onTile, suspendListening = fa
   const wasFreihand = useRef(false);
   const suspendedFreihand = useRef(false);
   const autoStarted = useRef(false);
+  const queueRef = useRef<AudioQueue | null>(null);
   const turnRef = useRef(0); // laufender Gespraechszug; Abbrechen macht seine Ergebnisse ungueltig
   const pressCtx = useRef<"normal" | "speaking" | "thinking">("normal");
   const quietMs = useRef(0);
@@ -249,6 +251,18 @@ function VoiceInner({ settingsSignal = 0, onState, onTile, suspendListening = fa
     async (blob: Blob, live: LiveResult | null = null) => {
       const my = ++turnRef.current;
       const gueltig = () => turnRef.current === my; // false nach Abbrechen
+      // Satzweises Audio: Satz 1 sofort, die weiteren lueckenlos hinterher; Tipp (stopPlayback) verwirft den Rest.
+      const queue = new AudioQueue(
+        (c) => playAudioB64(c.audio_b64, c.audio_mime, { ref: audioRef, onDiag: (d) => setAudioLine(describeAudio(d)), onLevel: setOutLevel }),
+        {
+          onStart: () => {
+            if (!gueltig()) return;
+            phaseRef.current = "playing";
+            setPhase("playing");
+          },
+        },
+      );
+      queueRef.current = queue;
       setPhase("sending");
       setError("");
       setLevel(0);
@@ -271,13 +285,26 @@ function VoiceInner({ settingsSignal = 0, onState, onTile, suspendListening = fa
             setLiveText("");
           },
           onReply: (t) => gueltig() && setTextOut(t),
+          onAudio: (c) => {
+            if (gueltig()) queue.push(c);
+          },
         });
         if (!gueltig()) return; // abgebrochen: nichts mehr anzeigen oder abspielen
         setLatencyLine(formatLatenz(r.latenz));
         if (r.ttsFehler) setError(`Sprachausgabe: ${r.ttsFehler}`);
-        setPhase("playing");
-        await spielen(r.audio_b64, r.audio_mime);
+        if (r.gestreamt) {
+          queue.markComplete();
+          await queue.drain(); // erst nach dem letzten Satz wieder zuhoeren
+          if (queue.lastError && gueltig()) setError(queue.lastError);
+        } else {
+          setPhase("playing");
+          await spielen(r.audio_b64, r.audio_mime);
+        }
       } catch (e) {
+        if (!gueltig()) return;
+        // schon gelieferte Saetze noch zu Ende sprechen, dann den Fehler zeigen
+        queue.markComplete();
+        await queue.drain();
         if (!gueltig()) return;
         setError(String((e as Error).message ?? e));
       }
@@ -347,6 +374,7 @@ function VoiceInner({ settingsSignal = 0, onState, onTile, suspendListening = fa
     }
   };
   const stopPlayback = () => {
+    queueRef.current?.stop();
     const a = audioRef.current;
     if (a && !a.paused) {
       a.pause();
@@ -356,6 +384,7 @@ function VoiceInner({ settingsSignal = 0, onState, onTile, suspendListening = fa
     setOutLevel(0);
   };
   const cancelTurn = () => {
+    queueRef.current?.stop();
     turnRef.current++; // Ergebnisse des laufenden Zugs werden verworfen
     phaseRef.current = "idle";
     setPhase("idle");
@@ -503,6 +532,7 @@ function VoiceInner({ settingsSignal = 0, onState, onTile, suspendListening = fa
     stopTimer();
     micSession.release(); // cancel + Tracks stoppen + AudioContext schliessen
     void abortLive(); // SpeechRecognizer: Mikrofon frei
+    queueRef.current?.stop();
     const a = audioRef.current;
     if (a && !a.paused) {
       a.pause();

@@ -35,6 +35,9 @@ export interface SpracheAntwort {
   audio_mime: string;
   dauer_agent_s?: number;
   dauer_tts_s?: number;
+  dauer_tts_erster_satz_s?: number;
+  /** true: das Audio kam satzweise ueber onAudio, audio_b64 ist leer. */
+  gestreamt?: boolean;
   agent?: string;
 }
 
@@ -158,25 +161,45 @@ export function createSpracheClient(
     };
   }
 
-  /** Sprache senden mit SSE: Text (stt) sofort, danach die Antwort (antwort). */
+  /**
+   * Sprache senden mit SSE: Text (stt) sofort, danach die Antwort. Mit onAudio wird satzweises Audio angefordert
+   * (audio=saetze): antwort_text (Text sofort), je Satz ein audio-Ereignis, zuletzt fertig.
+   */
   async function sprachStream(
     audio: Blob,
     agent: string,
-    on: { onStt?: (s: { text_ein: string; dauer_stt_s?: number; weg?: string }) => void },
+    on: {
+      onStt?: (s: { text_ein: string; dauer_stt_s?: number; weg?: string }) => void;
+      onAntwortText?: (a: { text_aus: string; dauer_agent_s?: number; agent?: string; saetze?: number }) => void;
+      onAudio?: (c: { index: number; text: string; audio_b64: string; audio_mime: string; letzte?: boolean }) => void;
+    },
   ): Promise<SpracheAntwort> {
-    const r = await postRetry(`/api/sprache/stream?agent=${encodeURIComponent(agent)}`, audio, audio.type || "application/octet-stream");
+    const saetze = !!on.onAudio;
+    const q = `/api/sprache/stream?agent=${encodeURIComponent(agent)}${saetze ? "&audio=saetze" : ""}`;
+    const r = await postRetry(q, audio, audio.type || "application/octet-stream");
     if (!r.body) throw new SpracheError("Stream ohne Antwort beendet (kein Body)");
     let antwort: SpracheAntwort | null = null;
+    let text: { text_aus: string; dauer_agent_s?: number; agent?: string } | null = null;
+    let fertig: { dauer_tts_s?: number; dauer_tts_erster_satz_s?: number } = {};
     let fehler: SpracheError | null = null;
     await readSse(r.body, (e) => {
       const d = (e.data ?? {}) as Record<string, any>;
       if (e.event === "stt") on.onStt?.({ text_ein: String(d.text_ein ?? ""), dauer_stt_s: d.dauer_stt_s, weg: d.weg });
+      else if (e.event === "antwort_text") {
+        text = { text_aus: String(d.text_aus ?? ""), dauer_agent_s: d.dauer_agent_s, agent: d.agent };
+        on.onAntwortText?.({ ...text, saetze: d.saetze });
+      } else if (e.event === "audio") on.onAudio?.({ index: Number(d.index), text: String(d.text ?? ""), audio_b64: String(d.audio_b64 ?? ""), audio_mime: String(d.audio_mime ?? "audio/mpeg"), letzte: !!d.letzte });
+      else if (e.event === "fertig") fertig = { dauer_tts_s: d.dauer_tts_s, dauer_tts_erster_satz_s: d.dauer_tts_erster_satz_s };
       else if (e.event === "antwort") antwort = d as unknown as SpracheAntwort;
       else if (e.event === "fehler") fehler = new SpracheError(`Sprachdienst: ${d.detail ?? "Fehler"}`, typeof d.status === "number" ? d.status : undefined);
     });
     if (fehler) throw fehler;
-    if (!antwort) throw new SpracheError("Stream ohne Antwort beendet");
-    return antwort;
+    if (antwort) return antwort;
+    if (text) {
+      const t = text as { text_aus: string; dauer_agent_s?: number; agent?: string };
+      return { text_aus: t.text_aus, audio_b64: "", audio_mime: "", dauer_agent_s: t.dauer_agent_s, agent: t.agent, gestreamt: true, ...fertig };
+    }
+    throw new SpracheError("Stream ohne Antwort beendet");
   }
 
   /** Verlauf des CEO-Gespraechs (rohe Liste; Parsen macht chat/verlauf.ts). */
