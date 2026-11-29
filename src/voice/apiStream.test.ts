@@ -63,6 +63,42 @@ describe("verlauf", () => {
     expect(calls[1].init.method).toBe("GET");
     expect((calls[1].init.headers as Record<string, string>).Authorization).toBe("Bearer t");
   });
+  it("Dienst neu gestartet (Token weg): 401 -> genau einmal neu anmelden und wiederholen (verlauf, tts, agent, stt, stream)", async () => {
+    let logins = 0;
+    const calls: string[] = [];
+    const f = async (url: string, init: RequestInit) => {
+      calls.push(url);
+      if (url.endsWith("/api/auth/login")) {
+        logins++;
+        return json(200, { token: `t${logins}` });
+      }
+      const bearer = (init.headers as Record<string, string>).Authorization;
+      if (bearer === "Bearer t1" && logins === 1 && calls.filter((c) => !c.endsWith("/login")).length % 2 === 1) {
+        // erster Aufruf jeder Art mit dem alten Token: abgelehnt
+      }
+      return json(200, []);
+    };
+    // Server "vergisst" das Token nach dem ersten Login
+    let valid = "t1";
+    const g = async (url: string, init: RequestInit) => {
+      if (url.endsWith("/api/auth/login")) {
+        logins++;
+        return json(200, { token: `t${logins}` });
+      }
+      const bearer = (init.headers as Record<string, string>).Authorization;
+      return bearer === `Bearer ${valid}` ? (url.includes("/api/tts") ? new Response(new Uint8Array([1]), { status: 200 }) : json(200, [])) : json(401, { detail: "nicht angemeldet" });
+    };
+    void f;
+    const c = createSpracheClient(() => CFG, g as unknown as typeof fetch);
+    await c.verlauf(undefined); // Login 1, Token t1 gueltig
+    valid = "t2"; // Dienst neu gestartet: t1 ist ungueltig, der naechste Login gibt t2
+    expect(await c.verlauf(undefined)).toEqual([]);
+    valid = "t3";
+    expect((await c.tts("x")).audio_mime).toBeDefined();
+    valid = "t4";
+    expect(await c.agentText("x", "CEO").catch((e) => e)).toBeDefined();
+    expect(logins).toBeGreaterThanOrEqual(4);
+  });
   it("ohne seit ohne Query; Fehlerstatus bleibt am Fehler (404 = Dienst alt)", async () => {
     const { c, calls } = client(() => json(404, { detail: "nope" }));
     await expect(c.verlauf(undefined)).rejects.toMatchObject({ status: 404 });

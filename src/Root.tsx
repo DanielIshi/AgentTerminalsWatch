@@ -12,8 +12,8 @@ import { APP_BUILT, APP_COMMIT } from "./buildInfo";
 import { useOta } from "./ota/useOta";
 import ChatView from "./chat/ChatView";
 import { useCeoFeed, useSpracheClient } from "./chat/useCeoFeed";
-import { Vorleser, type TtsAudio } from "./chat/vorleser";
-import { base64ToBlob } from "./voice/recorder";
+import { Vorleser } from "./chat/vorleser";
+import { describeAudio, playAudioB64 } from "./voice/playback";
 import "./voice/voice.css";
 import "./Root.css";
 
@@ -28,31 +28,6 @@ function readVorlesen(): boolean {
   } catch {
     return true;
   }
-}
-
-/** Spielt ein TTS-Stueck ab und kehrt am Ende zurueck; Fehler (z.B. blockierte Wiedergabe) werden geworfen. */
-function playTts(ref: { current: HTMLAudioElement | null }, a: TtsAudio): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(base64ToBlob(a.audio_b64, a.audio_mime || "audio/mpeg"));
-    const el = new Audio(url);
-    ref.current = el;
-    const done = () => {
-      URL.revokeObjectURL(url);
-      if (ref.current === el) ref.current = null;
-    };
-    el.onended = () => {
-      done();
-      resolve();
-    };
-    el.onerror = () => {
-      done();
-      reject(new Error("Vorlesen: Audio nicht abspielbar"));
-    };
-    el.play().catch((e) => {
-      done();
-      reject(new Error(`Vorlesen blockiert: ${e?.message ?? e}`));
-    });
-  });
 }
 
 const NAV: { id: string; label: string; glyph: string }[] = [
@@ -85,7 +60,7 @@ export default function Root() {
   const compact = useCompact();
   const voiceRef = useRef(voice);
   voiceRef.current = voice;
-  const ota = useOta(useCallback(() => voiceRef.current.busy, []));
+  const ota = useOta(useCallback(() => ["recording", "sending", "playing"].includes(voiceRef.current.phase), []));
   const swipeY = useRef<number | null>(null);
 
   // --- CEO-Nachrichten automatisch vorlesen ---
@@ -104,7 +79,7 @@ export default function Root() {
         if (!c) throw new Error("Vorlesen: keine Zugangsdaten");
         return c.tts(t);
       },
-      play: (a) => playTts(ttsAudio, a),
+      play: (a) => playAudioB64(a.audio_b64, a.audio_mime, { ref: ttsAudio, onDiag: (d) => setAudioInfo(describeAudio(d)) }),
       // Nicht vorlesen, solange Daniel spricht/aufnimmt oder eine eigene Antwort laeuft; danach nachholen.
       isBusy: () => ["recording", "sending", "playing"].includes(voiceRef.current.phase),
       enabled: () => vorlesenRef.current,
@@ -113,6 +88,7 @@ export default function Root() {
   const vorleser = vorleserRef.current;
   const feed = useCeoFeed(client, (e) => vorleser.enqueue(e.text));
   const [vorleseFehler, setVorleseFehler] = useState("");
+  const [audioInfo, setAudioInfo] = useState("");
 
   // Die Antwort auf Daniels eigene Frage kommt schon per Rundlauf: nicht noch einmal vorlesen.
   useEffect(() => {
@@ -192,7 +168,7 @@ export default function Root() {
           <section className="ov" aria-label={view.id === "url" ? view.title : view.id}>
             {view.id === "agents" && <div className="ov-body ov-dark"><App /></div>}
             {view.id === "gespraech" && <div className="ov-body"><ChatView client={client} feed={feed} agent={voice.agent} /></div>}
-            {view.id === "info" && <Info ota={ota} vorlesen={vorlesen} vorleseFehler={vorleseFehler} />}
+            {view.id === "info" && <Info ota={ota} vorlesen={vorlesen} vorleseFehler={vorleseFehler} audioInfo={audioInfo} />}
             {view.id === "url" && <UrlView title={view.title} urls={view.urls} />}
             <MiniOrb v={voice} onTap={() => setView({ id: "home" })} />
           </section>
@@ -240,7 +216,7 @@ function MiniOrb({ v, onTap }: { v: VoiceState; onTap: () => void }) {
   );
 }
 
-function Info({ ota, vorlesen, vorleseFehler }: { ota: ReturnType<typeof useOta>; vorlesen: boolean; vorleseFehler: string }) {
+function Info({ ota, vorlesen, vorleseFehler, audioInfo }: { ota: ReturnType<typeof useOta>; vorlesen: boolean; vorleseFehler: string; audioInfo: string }) {
   return (
     <div className="ov-body ov-text">
       <h2>Info</h2>
@@ -248,6 +224,7 @@ function Info({ ota, vorlesen, vorleseFehler }: { ota: ReturnType<typeof useOta>
         <dt>Commit</dt><dd data-testid="commit">{APP_COMMIT}</dd>
         <dt>Gebaut</dt><dd>{APP_BUILT || "—"}</dd>
         <dt>Vorlesen</dt><dd>{vorlesen ? "an" : "aus"}{vorleseFehler ? ` (letzter Fehler: ${vorleseFehler})` : ""}</dd>
+        <dt>Audio</dt><dd>{audioInfo || "—"}</dd>
         <dt>Hülle</dt><dd>{ota.native ? "App (Live-Update aktiv)" : "Browser"}</dd>
         {ota.native && <><dt>Live-Update</dt><dd>{ota.last || "—"}{ota.pending ? ` (geladen: ${ota.pending})` : ""}</dd></>}
       </dl>

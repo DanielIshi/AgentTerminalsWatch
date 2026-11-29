@@ -12,6 +12,7 @@ import { App as CapApp } from "@capacitor/app";
 import { MicSession, watchAppActivity } from "./micLifecycle";
 import { LiveSession, LiveStt, type LiveResult } from "./liveStt";
 import { formatLatenz, runTurn, type Quelle } from "./turn";
+import { describeAudio, playAudioB64 } from "./playback";
 import { DEFAULT_BASE_URL, loadSettings, saveSettings, type VoiceMode, type VoiceSettings } from "./settings";
 import { createVad, DEFAULT_VAD } from "./vad";
 import Home from "../home/Home";
@@ -64,6 +65,7 @@ function VoiceInner({ settingsSignal = 0, onState, onTile }: VoiceScreenProps) {
   const [liveText, setLiveText] = useState("");
   const [latencyLine, setLatencyLine] = useState("");
   const [quelle, setQuelle] = useState<Quelle | "">("");
+  const [audioLine, setAudioLine] = useState("");
 
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
@@ -156,26 +158,14 @@ function VoiceInner({ settingsSignal = 0, onState, onTile }: VoiceScreenProps) {
     [],
   );
 
-  const spielen = useCallback((b64: string, mime: string): Promise<void> => {
-    return new Promise((resolve) => {
-      if (!b64) return resolve();
-      const url = URL.createObjectURL(base64ToBlob(b64, mime || "audio/wav"));
-      const a = new Audio(url);
-      audioRef.current = a;
-      const fertig = () => {
-        URL.revokeObjectURL(url);
-        resolve();
-      };
-      a.onended = fertig;
-      a.onerror = () => {
-        setError("Antwort-Audio konnte nicht abgespielt werden");
-        fertig();
-      };
-      a.play().catch((e) => {
-        setError(`Wiedergabe blockiert: ${e?.message ?? e}`);
-        fertig();
-      });
-    });
+  // Sprachausgabe: stellt den Medienkanal her und meldet Stille/Blockade als sichtbaren Fehler.
+  const spielen = useCallback(async (b64: string, mime: string): Promise<void> => {
+    if (!b64) return;
+    try {
+      await playAudioB64(b64, mime, { ref: audioRef, onDiag: (d) => setAudioLine(describeAudio(d)) });
+    } catch (e) {
+      setError(String((e as Error)?.message ?? e));
+    }
   }, []);
 
   const startFreihandRunde = useCallback(async () => {
@@ -476,7 +466,7 @@ function VoiceInner({ settingsSignal = 0, onState, onTile }: VoiceScreenProps) {
         textIn={textIn}
         textOut={textOut}
         liveText={liveText}
-        latencyLine={latencyLine}
+        latencyLine={[latencyLine, audioLine].filter(Boolean).join(" · ")}
         quelle={quelle}
         error={error}
         info={info}
