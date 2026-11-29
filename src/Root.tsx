@@ -61,7 +61,8 @@ export default function Root() {
   const compact = useCompact();
   const voiceRef = useRef(voice);
   voiceRef.current = voice;
-  const ota = useOta(useCallback(() => ["recording", "sending", "playing"].includes(voiceRef.current.phase), []));
+  const readingRef = useRef(false);
+  const ota = useOta(useCallback(() => readingRef.current || ["recording", "sending", "playing"].includes(voiceRef.current.phase), []));
   const swipeY = useRef<number | null>(null);
 
   // --- CEO-Nachrichten automatisch vorlesen ---
@@ -84,7 +85,7 @@ export default function Root() {
       // Nicht vorlesen, solange Daniel spricht/aufnimmt oder eine eigene Antwort laeuft; danach nachholen.
       isBusy: () => ["recording", "sending", "playing"].includes(voiceRef.current.phase),
       enabled: () => vorlesenRef.current,
-      onSpeaking: (v) => setReadingAloud(v),
+      onSpeaking: (v) => { readingRef.current = v; setReadingAloud(v); },
     });
   }
   const vorleser = vorleserRef.current;
@@ -185,7 +186,7 @@ export default function Root() {
   }, [navOpen]);
 
   const chatHistory = useMemo(
-    () => feed.items.map((e) => ({ who: istDaniel(e.von) ? ("user" as const) : ("agent" as const), text: e.text, zeit: e.zeit })).filter((e) => !!e.text),
+    () => feed.items.map((e) => ({ who: istDaniel(e.von) ? ("user" as const) : ("agent" as const), text: e.text, zeit: e.zeit, von: e.von })).filter((e) => !!e.text),
     [feed.items],
   );
   const agentReplies = useMemo(

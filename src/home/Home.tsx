@@ -35,7 +35,7 @@ export interface HomeProps {
   /** Verlauf der Daniel-Nachrichten (unten rotierbar). */
   userMessages?: string[];
   /** Gesamter Frage-Antwort-Verlauf fuer einblendbares Chat-Panel links. */
-  chatHistory?: { who: "user" | "agent"; text: string; zeit?: string }[];
+  chatHistory?: { who: "user" | "agent"; text: string; zeit?: number | string; von?: string }[];
   /** Teilergebnis des Geraete-Erkenners, waehrend gesprochen wird. */
   liveText: string;
   /** z.B. "Gerät 1. Wort 380 ms · Agent 2,1 s · gesamt 4,6 s" */
@@ -201,9 +201,9 @@ export default function Home(p: HomeProps) {
             <button type="button" className="home-rot-btn" aria-label="Verlauf schließen" onClick={() => setChatDrawerOpen(false)}>✕</button>
           </div>
           <div className="home-chat-drawer-list">
-            {p.chatHistory.slice(-40).map((m, i) => (
+            {p.chatHistory.map((m, i) => (
               <div key={i} className={`home-chat-msg home-chat-${m.who}`}>
-                <b>{m.who === "user" ? "Du" : p.agent}:</b> {m.text}
+                <b>{m.who === "user" ? "Du" : (m.von || "Agent")}:</b> {m.text}
               </div>
             ))}
           </div>

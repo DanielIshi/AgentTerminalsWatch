@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from "react";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Home, { type HomeProps } from "./Home";
 
@@ -44,4 +44,12 @@ describe("Home: Transkript und Latenz", () => {
     expect(screen.getByText("Sprachausgabe: kaputt")).toBeTruthy();
     expect(screen.getByTestId("du-text").textContent).toContain("x");
   });
+});
+
+it("zeigt alle geladenen Nachrichten mit ihrem urspruenglichen Absender", () => {
+  const chatHistory = Array.from({ length: 45 }, (_, i) => ({ who: "agent" as const, text: `Nachricht ${i}`, von: i === 0 ? "ICT" : "CEO" }));
+  render(<Home {...base} agent="Marketing" chatHistory={chatHistory} />);
+  fireEvent.click(screen.getByRole("button", { name: "Gesamten Frage-Antwort-Verlauf ein- oder ausblenden" }));
+  expect(screen.getByText("Nachricht 0", { exact: false }).textContent).toContain("ICT:");
+  expect(screen.getByText("Nachricht 44", { exact: false }).textContent).toContain("CEO:");
 });
