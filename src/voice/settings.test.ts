@@ -30,6 +30,19 @@ describe("settings", () => {
     expect(DEFAULT_BASE_URL).toMatch(/^https:\/\/[^@\s]+$/);
   });
 
+  it("migriert die alte Tailnet-Vorgabe fuer bestehende Installationen", async () => {
+    const store = memoryStore({ "voice.baseUrl": " https://netcup1.tail6fc7da.ts.net:8443/ ", "voice.user": "daniel", "voice.password": "test" });
+    const s = await loadSettings(store);
+    expect(s.baseUrl).toBe("https://dashboard.agentic-movers.com/sprache-api");
+    expect(store.data["voice.baseUrl"]).toBe(s.baseUrl);
+    expect(s.user).toBe("daniel");
+    expect(s.password).toBe("test");
+  });
+
+  it("die native Vorgabe ist oeffentliches HTTPS ohne Tailnet-Abhaengigkeit", () => {
+    expect(defaultBaseUrlFor({ protocol: "https:", hostname: "localhost", origin: "https://localhost" }, true)).toBe("https://dashboard.agentic-movers.com/sprache-api");
+  });
+
   it("speichert und laedt wieder", async () => {
     const store = memoryStore();
     await saveSettings(store, { baseUrl: "https://a.b:8443", user: "d", password: "p", agent: "ASSISTENT", mode: "hands-free", autoListen: false });
@@ -54,7 +67,7 @@ describe("defaultBaseUrlFor", () => {
       "https://apps.agentic-movers.com/sprache-api",
     );
   });
-  it("App (nativ, Ursprung https://localhost) und fremde Hosts: das Tailnet", () => {
+  it("App (nativ, Ursprung https://localhost) und fremde Hosts: oeffentlicher Sprachdienst", () => {
     expect(defaultBaseUrlFor(dash, true)).toBe(DEFAULT_BASE_URL);
     expect(defaultBaseUrlFor({ protocol: "https:", hostname: "localhost", origin: "https://localhost" }, true)).toBe(DEFAULT_BASE_URL);
     expect(defaultBaseUrlFor({ protocol: "https:", hostname: "evil-agentic-movers.com.example", origin: "https://evil-agentic-movers.com.example" }, false)).toBe(DEFAULT_BASE_URL);

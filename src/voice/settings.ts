@@ -6,10 +6,12 @@
 import { Capacitor } from "@capacitor/core";
 import { AGENTEN } from "./api";
 
-export const DEFAULT_BASE_URL = "https://netcup1.tail6fc7da.ts.net:8443";
+export const DEFAULT_BASE_URL = "https://dashboard.agentic-movers.com/sprache-api";
+const LEGACY_BASE_URL = "https://netcup1.tail6fc7da.ts.net:8443";
 
 /**
- * Vorgabe-Adresse des Sprachdienstes. In der App das Tailnet; im Browser unter agentic-movers.com (Dashboard-Eintrag ATW)
+ * Vorgabe-Adresse des Sprachdienstes: oeffentliches HTTPS fuer die App, ohne Tailnet-Abhaengigkeit.
+ * Im Browser unter agentic-movers.com (Dashboard-Eintrag ATW)
  * derselbe Ursprung unter /sprache-api (Caddy-Route, INFRA/caddy/sprache-api.caddy): gleiche Herkunft, kein CORS,
  * und Leute ausserhalb des Tailnets erreichen den Dienst mit der App-eigenen Anmeldung.
  */
@@ -53,8 +55,13 @@ export async function loadSettings(store: KeyValueStore): Promise<VoiceSettings>
   const read = async (key: string) => (await store.get({ key })).value;
   const agent = await read(K.agent);
   const mode = await read(K.mode);
+  const savedBase = await read(K.baseUrl);
+  // Nur die ehemals ausgelieferte Vorgabe migrieren, individuelle Server erhalten.
+  const legacy = savedBase?.trim().replace(/\/+$/, "") === LEGACY_BASE_URL;
+  const baseUrl = legacy || !savedBase ? defaultBaseUrl() : savedBase;
+  if (legacy) await store.set({ key: K.baseUrl, value: baseUrl });
   return {
-    baseUrl: (await read(K.baseUrl)) || defaultBaseUrl(),
+    baseUrl,
     user: (await read(K.user)) ?? "",
     password: (await read(K.password)) ?? "",
     agent: AGENTEN.some((a) => a.id === agent) ? (agent as string) : "CEO",
