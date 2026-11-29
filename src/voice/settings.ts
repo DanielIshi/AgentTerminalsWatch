@@ -3,9 +3,25 @@
  * (SharedPreferences auf dem Geraet). Vorbelegt ist ausschliesslich die URL;
  * Benutzer und Passwort gibt Daniel einmal ein.
  */
+import { Capacitor } from "@capacitor/core";
 import { AGENTEN } from "./api";
 
 export const DEFAULT_BASE_URL = "https://netcup1.tail6fc7da.ts.net:8443";
+
+/**
+ * Vorgabe-Adresse des Sprachdienstes. In der App das Tailnet; im Browser unter agentic-movers.com (Dashboard-Eintrag ATW)
+ * derselbe Ursprung unter /sprache-api (Caddy-Route, INFRA/caddy/sprache-api.caddy): gleiche Herkunft, kein CORS,
+ * und Leute ausserhalb des Tailnets erreichen den Dienst mit der App-eigenen Anmeldung.
+ */
+export function defaultBaseUrlFor(loc: { protocol: string; hostname: string; origin: string }, native: boolean): string {
+  if (!native && loc.protocol === "https:" && /(^|\.)agentic-movers\.com$/.test(loc.hostname)) return `${loc.origin}/sprache-api`;
+  return DEFAULT_BASE_URL;
+}
+
+export function defaultBaseUrl(): string {
+  if (typeof location === "undefined") return DEFAULT_BASE_URL;
+  return defaultBaseUrlFor(location, Capacitor.isNativePlatform());
+}
 
 export type VoiceMode = "hold" | "hands-free";
 
@@ -38,7 +54,7 @@ export async function loadSettings(store: KeyValueStore): Promise<VoiceSettings>
   const agent = await read(K.agent);
   const mode = await read(K.mode);
   return {
-    baseUrl: (await read(K.baseUrl)) || DEFAULT_BASE_URL,
+    baseUrl: (await read(K.baseUrl)) || defaultBaseUrl(),
     user: (await read(K.user)) ?? "",
     password: (await read(K.password)) ?? "",
     agent: AGENTEN.some((a) => a.id === agent) ? (agent as string) : "CEO",

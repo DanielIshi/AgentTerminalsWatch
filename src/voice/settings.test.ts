@@ -43,3 +43,21 @@ describe("settings", () => {
     expect(s.mode).toBe("hold");
   });
 });
+
+import { defaultBaseUrlFor } from "./settings";
+
+describe("defaultBaseUrlFor", () => {
+  const dash = { protocol: "https:", hostname: "dashboard.agentic-movers.com", origin: "https://dashboard.agentic-movers.com" };
+  it("Browser auf dem Dashboard: derselbe Ursprung unter /sprache-api", () => {
+    expect(defaultBaseUrlFor(dash, false)).toBe("https://dashboard.agentic-movers.com/sprache-api");
+    expect(defaultBaseUrlFor({ protocol: "https:", hostname: "apps.agentic-movers.com", origin: "https://apps.agentic-movers.com" }, false)).toBe(
+      "https://apps.agentic-movers.com/sprache-api",
+    );
+  });
+  it("App (nativ, Ursprung https://localhost) und fremde Hosts: das Tailnet", () => {
+    expect(defaultBaseUrlFor(dash, true)).toBe(DEFAULT_BASE_URL);
+    expect(defaultBaseUrlFor({ protocol: "https:", hostname: "localhost", origin: "https://localhost" }, true)).toBe(DEFAULT_BASE_URL);
+    expect(defaultBaseUrlFor({ protocol: "https:", hostname: "evil-agentic-movers.com.example", origin: "https://evil-agentic-movers.com.example" }, false)).toBe(DEFAULT_BASE_URL);
+    expect(defaultBaseUrlFor({ protocol: "http:", hostname: "dashboard.agentic-movers.com", origin: "http://dashboard.agentic-movers.com" }, false)).toBe(DEFAULT_BASE_URL);
+  });
+});

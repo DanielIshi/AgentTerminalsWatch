@@ -17,7 +17,7 @@ import { formatLatenz, runTurn, type Quelle } from "./turn";
 import { describeAudio, playAudioB64 } from "./playback";
 import { AudioQueue } from "./audioQueue";
 import type { OrbState } from "../home/Orb";
-import { DEFAULT_BASE_URL, loadSettings, saveSettings, type VoiceMode, type VoiceSettings } from "./settings";
+import { defaultBaseUrl, loadSettings, saveSettings, type VoiceMode, type VoiceSettings } from "./settings";
 import { createVad, DEFAULT_VAD } from "./vad";
 import Home from "../home/Home";
 import type { Tile } from "../home/tiles";
@@ -35,7 +35,7 @@ const PHASE_TEXT: Record<Phase, string> = {
   playing: "Antwort läuft",
 };
 
-const EMPTY: VoiceSettings = { baseUrl: DEFAULT_BASE_URL, user: "", password: "", agent: "CEO", mode: "hold", autoListen: true };
+const EMPTY: VoiceSettings = { baseUrl: defaultBaseUrl(), user: "", password: "", agent: "CEO", mode: "hold", autoListen: true };
 
 export interface VoiceState {
   phase: Phase;
