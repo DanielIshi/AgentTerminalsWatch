@@ -149,3 +149,46 @@ describe("Vorleser", () => {
     expect(s.tts).not.toHaveBeenCalled();
   });
 });
+
+describe("Vorleser onSpeaking", () => {
+  it("meldet true beim Sprechen und false am Ende (Freihand darf wieder zuhoeren)", async () => {
+    const ev: boolean[] = [];
+    const v = new Vorleser({
+      tts: async (t) => ({ audio_b64: "QQ==", audio_mime: "audio/mpeg", text: t }) as any,
+      play: async () => undefined,
+      isBusy: () => false,
+      enabled: () => true,
+      onSpeaking: (b) => ev.push(b),
+    });
+    v.enqueue("eins");
+    v.enqueue("zwei");
+    await v.drain();
+    expect(ev).toEqual([true, false]);
+  });
+  it("wird aufgeschoben (Daniel spricht): nie true gemeldet", async () => {
+    const ev: boolean[] = [];
+    const v = new Vorleser({
+      tts: async () => ({ audio_b64: "QQ==", audio_mime: "audio/mpeg" }),
+      play: async () => undefined,
+      isBusy: () => true,
+      enabled: () => true,
+      onSpeaking: (b) => ev.push(b),
+    });
+    v.enqueue("x");
+    await v.drain();
+    expect(ev).toEqual([]);
+  });
+  it("auch bei TTS-Fehler: am Ende false", async () => {
+    const ev: boolean[] = [];
+    const v = new Vorleser({
+      tts: async () => { throw new Error("down"); },
+      play: async () => undefined,
+      isBusy: () => false,
+      enabled: () => true,
+      onSpeaking: (b) => ev.push(b),
+    });
+    v.enqueue("x");
+    await v.drain();
+    expect(ev).toEqual([true, false]);
+  });
+});

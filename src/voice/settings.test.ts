@@ -32,9 +32,9 @@ describe("settings", () => {
 
   it("speichert und laedt wieder", async () => {
     const store = memoryStore();
-    await saveSettings(store, { baseUrl: "https://a.b:8443", user: "d", password: "p", agent: "ASSISTENT", mode: "hands-free" });
+    await saveSettings(store, { baseUrl: "https://a.b:8443", user: "d", password: "p", agent: "ASSISTENT", mode: "hands-free", autoListen: false });
     const s = await loadSettings(store);
-    expect(s).toEqual({ baseUrl: "https://a.b:8443", user: "d", password: "p", agent: "ASSISTENT", mode: "hands-free" });
+    expect(s).toEqual({ baseUrl: "https://a.b:8443", user: "d", password: "p", agent: "ASSISTENT", mode: "hands-free", autoListen: false });
   });
 
   it("verwirft unbekannte Agenten- und Modus-Werte", async () => {

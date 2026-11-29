@@ -124,6 +124,10 @@ export default function Home(p: HomeProps) {
         </span>
       </header>
 
+      <div className="home-ceo" data-empty={p.textOut ? undefined : "1"}>
+        {p.textOut && <div className="home-reply" data-testid="reply-text">{p.textOut}</div>}
+      </div>
+
       <div className="stage" data-listening={p.listening ? "1" : undefined} onPointerDown={onDown} onPointerUp={onUp} onPointerCancel={() => (swipe.current = null)}>
         <Orb phase={p.phase} level={p.level} dim={!p.listening} />
         <div className="field">
@@ -166,7 +170,6 @@ export default function Home(p: HomeProps) {
       </div>
 
       <div className="home-cap" role="status">
-        <span className="home-pill"><b>{agentLabel.toUpperCase()}</b><i />{p.statusText}</span>
         {du ? (
           <div className="home-live" data-live={p.liveText ? "1" : undefined} data-testid="du-text">
             {du}
@@ -175,7 +178,7 @@ export default function Home(p: HomeProps) {
         ) : (
           !p.error && <div className="home-hint">{p.orbLabel}</div>
         )}
-        {p.textOut && <div className="home-reply" data-testid="reply-text">{p.textOut}</div>}
+        <span className="home-pill"><b>{agentLabel.toUpperCase()}</b><i />{p.statusText}</span>
         {p.latencyLine && <div className="home-lat" data-testid="latency">{p.latencyLine}</div>}
         {p.error && <div className="home-err">{p.error}</div>}
         {p.info && !p.error && <div className="home-info">{p.info}</div>}

@@ -15,6 +15,8 @@ export interface VoiceSettings {
   password: string;
   agent: string;
   mode: VoiceMode;
+  /** Beim Start automatisch zuhoeren (Freihand). Vorgabe an; nur hier dauerhaft abschaltbar. */
+  autoListen: boolean;
 }
 
 export interface KeyValueStore {
@@ -28,6 +30,7 @@ const K = {
   password: "voice.password",
   agent: "voice.agent",
   mode: "voice.mode",
+  autoListen: "voice.autoListen",
 } as const;
 
 export async function loadSettings(store: KeyValueStore): Promise<VoiceSettings> {
@@ -40,6 +43,7 @@ export async function loadSettings(store: KeyValueStore): Promise<VoiceSettings>
     password: (await read(K.password)) ?? "",
     agent: AGENTEN.some((a) => a.id === agent) ? (agent as string) : "CEO",
     mode: mode === "hands-free" ? "hands-free" : "hold",
+    autoListen: (await read(K.autoListen)) !== "0",
   };
 }
 
@@ -49,4 +53,5 @@ export async function saveSettings(store: KeyValueStore, s: VoiceSettings): Prom
   await store.set({ key: K.password, value: s.password });
   await store.set({ key: K.agent, value: s.agent });
   await store.set({ key: K.mode, value: s.mode });
+  await store.set({ key: K.autoListen, value: s.autoListen ? "1" : "0" });
 }

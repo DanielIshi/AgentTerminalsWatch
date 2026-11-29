@@ -83,12 +83,14 @@ export default function Root() {
       // Nicht vorlesen, solange Daniel spricht/aufnimmt oder eine eigene Antwort laeuft; danach nachholen.
       isBusy: () => ["recording", "sending", "playing"].includes(voiceRef.current.phase),
       enabled: () => vorlesenRef.current,
+      onSpeaking: (v) => setReadingAloud(v),
     });
   }
   const vorleser = vorleserRef.current;
   const feed = useCeoFeed(client, (e) => vorleser.enqueue(e.text));
   const [vorleseFehler, setVorleseFehler] = useState("");
   const [audioInfo, setAudioInfo] = useState("");
+  const [readingAloud, setReadingAloud] = useState(false);
 
   // Die Antwort auf Daniels eigene Frage kommt schon per Rundlauf: nicht noch einmal vorlesen.
   useEffect(() => {
@@ -163,7 +165,7 @@ export default function Root() {
   return (
     <div className="root" data-compact={compact || undefined}>
       <main className="root-main">
-        <VoiceScreen hidden={!home} settingsSignal={settingsSignal} onState={onState} onTile={openTile} />
+        <VoiceScreen hidden={!home} settingsSignal={settingsSignal} onState={onState} onTile={openTile} suspendListening={readingAloud} />
         {!home && (
           <section className="ov" aria-label={view.id === "url" ? view.title : view.id}>
             {view.id === "agents" && <div className="ov-body ov-dark"><App /></div>}

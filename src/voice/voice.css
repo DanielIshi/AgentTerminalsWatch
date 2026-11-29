@@ -35,3 +35,5 @@ html, body { margin: 0; background: #0b0f14; }
 .vs-btn.sec { background: #1b2533; }
 .vs-ok { color: #86efac; font-size: 14px; }
 .vs .vs { min-height: 0; flex: 1; padding: 0; }
+.vs-check { flex-direction: row !important; align-items: center; gap: 10px !important; font-size: 14px !important; color: #e6edf3 !important; }
+.vs-check input { width: 20px; height: 20px; }

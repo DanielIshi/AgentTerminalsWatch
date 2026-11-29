@@ -4,6 +4,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Preferences } from "@capacitor/preferences";
+import { Capacitor } from "@capacitor/core";
 import { KeepAwake } from "@capacitor-community/keep-awake";
 import "./voice.css";
 import { AGENTEN, createSpracheClient, normalizeBaseUrl, type SpracheConfig } from "./api";
@@ -31,7 +32,7 @@ const PHASE_TEXT: Record<Phase, string> = {
   playing: "Antwort läuft",
 };
 
-const EMPTY: VoiceSettings = { baseUrl: DEFAULT_BASE_URL, user: "", password: "", agent: "CEO", mode: "hold" };
+const EMPTY: VoiceSettings = { baseUrl: DEFAULT_BASE_URL, user: "", password: "", agent: "CEO", mode: "hold", autoListen: true };
 
 export interface VoiceState {
   phase: Phase;
@@ -49,9 +50,11 @@ export interface VoiceScreenProps {
   settingsSignal?: number;
   onState?: (s: VoiceState) => void;
   onTile?: (t: Tile) => void;
+  /** true, solange der Vorleser spricht: Freihand hoert dann nicht zu (kein Eigenecho) und setzt danach von selbst fort. */
+  suspendListening?: boolean;
 }
 
-function VoiceInner({ settingsSignal = 0, onState, onTile }: VoiceScreenProps) {
+function VoiceInner({ settingsSignal = 0, onState, onTile, suspendListening = false }: VoiceScreenProps) {
   const [settings, setSettings] = useState<VoiceSettings>(EMPTY);
   const [loaded, setLoaded] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -71,6 +74,8 @@ function VoiceInner({ settingsSignal = 0, onState, onTile }: VoiceScreenProps) {
   settingsRef.current = settings;
   const micSession = useRef(new MicSession(openMic)).current;
   const wasFreihand = useRef(false);
+  const suspendedFreihand = useRef(false);
+  const autoStarted = useRef(false);
   const liveRef = useRef<LiveSession | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const timerRef = useRef<number | null>(null);
@@ -251,7 +256,7 @@ function VoiceInner({ settingsSignal = 0, onState, onTile }: VoiceScreenProps) {
       const mic = await ensureMic();
       // Finger schon wieder oben (Tipp): nicht mehr aufnehmen, Mikrofon sofort frei.
       if (!pressing.current) {
-        micSession.release();
+        if (!freihandRef.current) micSession.release(); // Freihand nutzt dieses Mikrofon schon
         return;
       }
       mic.start();
@@ -343,10 +348,43 @@ function VoiceInner({ settingsSignal = 0, onState, onTile }: VoiceScreenProps) {
     await startFreihandRunde();
   };
 
+  // Freihand ist der STANDARD: nach Start, Anmeldung und OTA-Neustart hoert die App von selbst zu.
+  // "hoert nicht zu" gilt nur nach ausdruecklichem Tipp (diese Sitzung) oder wenn es in den
+  // Einstellungen dauerhaft abgeschaltet ist. Nur in der App (im Browser braucht das Mikrofon eine Geste).
+  useEffect(() => {
+    if (autoStarted.current || !loaded || showSettings) return;
+    if (!settings.autoListen || !settings.user || !settings.password) return;
+    if (!Capacitor.isNativePlatform()) return;
+    autoStarted.current = true;
+    freihandRef.current = true;
+    setFreihandAktiv(true);
+    void startFreihandRunde();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded, showSettings, settings.autoListen, settings.user, settings.password]);
+
+  // Vorleser spricht: Freihand-Zuhoeren aussetzen (Mikrofon frei, kein Echo), danach OHNE Tipp wieder zuhoeren.
+  useEffect(() => {
+    if (suspendListening) {
+      if (freihandRef.current && phaseRef.current === "listening") {
+        stopTimer();
+        micSession.release();
+        void abortLive();
+        setLevel(0);
+        setPhase("idle");
+        suspendedFreihand.current = true;
+      }
+    } else if (suspendedFreihand.current) {
+      suspendedFreihand.current = false;
+      if (freihandRef.current && phaseRef.current === "idle") void startFreihandRunde();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [suspendListening]);
+
   // App geht in den Hintergrund (z.B. Wechsel zu Telegram): Mikrofon vollstaendig freigeben,
   // sonst blockiert die App es dort. Freihand wird beim Zurueckkehren nur fortgesetzt, wenn es an war.
   const lifecycle = useRef({ pause: () => {}, resume: () => {} });
   lifecycle.current.pause = () => {
+    suspendedFreihand.current = false;
     wasFreihand.current = freihandRef.current;
     freihandRef.current = false; // die Freihand-Schleife startet keine neue Runde mehr
     setFreihandAktiv(false);
@@ -424,6 +462,11 @@ function VoiceInner({ settingsSignal = 0, onState, onTile }: VoiceScreenProps) {
             Passwort
             <input type="password" value={settings.password} autoComplete="current-password"
               onChange={(e) => setSettings({ ...settings, password: e.target.value })} />
+          </label>
+          <label className="vs-check">
+            <input type="checkbox" checked={settings.autoListen}
+              onChange={(e) => setSettings({ ...settings, autoListen: e.target.checked })} />
+            Beim Start automatisch zuhören
           </label>
           {error && <div className="vs-err">{error}</div>}
           {info && <div className="vs-ok">{info}</div>}

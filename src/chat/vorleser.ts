@@ -53,6 +53,8 @@ export class Vorleser {
       isBusy: () => boolean;
       enabled: () => boolean;
       now?: () => number;
+      /** true, sobald er zu sprechen beginnt; false, wenn er fertig ist oder aufschiebt (Freihand hoert dann wieder zu). */
+      onSpeaking?: (speaking: boolean) => void;
     },
   ) {}
 
@@ -95,6 +97,20 @@ export class Vorleser {
   }
 
   private async pump(): Promise<void> {
+    let speaking = false;
+    const set = (v: boolean) => {
+      if (speaking === v) return;
+      speaking = v;
+      this.o.onSpeaking?.(v);
+    };
+    try {
+      await this.loop(set);
+    } finally {
+      set(false);
+    }
+  }
+
+  private async loop(set: (v: boolean) => void): Promise<void> {
     while (this.queue.length) {
       if (!this.o.enabled()) {
         this.queue = [];
@@ -105,6 +121,7 @@ export class Vorleser {
       const k = norm(text);
       if (this.recent(k)) continue;
       this.spoken.set(k, this.now());
+      set(true);
       try {
         for (const part of splitForTts(text)) {
           if (!this.o.enabled()) break;
