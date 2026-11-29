@@ -72,10 +72,12 @@ export async function runTurn(o: {
   onReply: (text: string) => void;
   /** Satzweises Audio: jedes Stueck sofort weiterreichen (Warteschlange spielt es ab). */
   onAudio?: (c: AudioChunk) => void;
+  /** Aufnahme-Ende, vor dem Warten auf Recorder/Live-STT; gleiche Uhr wie now. */
+  startedAtMs?: number;
   now?: () => number;
 }): Promise<TurnResult> {
   const now = o.now ?? Date.now;
-  const t0 = now();
+  const t0 = o.startedAtMs ?? now();
   const latenz: Latenz = {
     geraetErstesWortMs: o.live?.text?.trim() ? o.live.firstWordMs : null,
     geraetEndeMs: o.live?.text?.trim() ? o.live.endMs : null,

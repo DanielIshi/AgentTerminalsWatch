@@ -107,4 +107,10 @@ describe("runTurn", () => {
     const r = await runTurn({ client: c, agent: "CEO", audio: AUDIO, live: null, now: () => t, onText: () => undefined, onReply: () => undefined });
     expect(r.latenz.gesamtMs).toBe(2500);
   });
+  it("gesamt enthaelt die Finalisierung seit Aufnahme-Ende", async () => {
+    const c = client();
+    const r = await runTurn({ client: c, agent: "CEO", audio: AUDIO, startedAtMs: 1000, now: () => 3400, onText: () => undefined, onReply: () => undefined });
+    expect(r.latenz.gesamtMs).toBe(2400);
+  });
+
 });

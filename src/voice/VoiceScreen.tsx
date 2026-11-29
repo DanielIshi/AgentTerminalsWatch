@@ -65,7 +65,7 @@ export interface VoiceScreenProps {
   /** Verlauf der Daniel-Nachrichten (unten rotierbar). */
   userMessages?: string[];
   /** Gesamter Frage-Antwort-Verlauf fuer einblendbares Chat-Panel links. */
-  chatHistory?: { who: "user" | "agent"; text: string; zeit?: string }[];
+  chatHistory?: { who: "user" | "agent"; text: string; zeit?: number | string; von?: string }[];
 }
 
 function VoiceInner({ settingsSignal = 0, onState, onTile, suspendListening = false, externalSpeaking = false, externalLevel = 0, onStopSpeaking, agentReplies = [], userMessages = [], chatHistory = [] }: VoiceScreenProps) {
@@ -239,10 +239,16 @@ function VoiceInner({ settingsSignal = 0, onState, onTile, suspendListening = fa
             void abortLive();
             void startFreihandRunde();
           } else {
+            const finalizing = ++turnRef.current;
+            const startedAtMs = Date.now();
+            phaseRef.current = "sending";
+            setPhase("sending");
             try {
               const [blob, live] = await Promise.all([mic.stop(), stopLive()]);
-              void senden(blob, live);
+              if (turnRef.current !== finalizing) return;
+              void senden(blob, live, startedAtMs);
             } catch (e) {
+              if (turnRef.current !== finalizing) return;
               setError(String((e as Error)?.message ?? e));
               void startFreihandRunde();
             }
@@ -259,7 +265,7 @@ function VoiceInner({ settingsSignal = 0, onState, onTile, suspendListening = fa
   }, [ensureMic]);
 
   const senden = useCallback(
-    async (blob: Blob, live: LiveResult | null = null) => {
+    async (blob: Blob, live: LiveResult | null = null, startedAtMs?: number) => {
       const my = ++turnRef.current;
       const gueltig = () => turnRef.current === my; // false nach Abbrechen
       // Satzweises Audio: Satz 1 sofort, die weiteren lueckenlos hinterher; Tipp (stopPlayback) verwirft den Rest.
@@ -289,6 +295,7 @@ function VoiceInner({ settingsSignal = 0, onState, onTile, suspendListening = fa
           agent: settingsRef.current.agent,
           audio: blob,
           live,
+          startedAtMs,
           onText: (t, q) => {
             if (!gueltig()) return;
             setTextIn(t);
@@ -368,10 +375,16 @@ function VoiceInner({ settingsSignal = 0, onState, onTile, suspendListening = fa
       return;
     }
     setInfo("");
+    const finalizing = ++turnRef.current;
+    const startedAtMs = Date.now();
+    phaseRef.current = "sending";
+    setPhase("sending");
     try {
       const [blob, live] = await Promise.all([mic.stop(), stopLive()]);
-      void senden(blob, live);
+      if (turnRef.current !== finalizing) return;
+      void senden(blob, live, startedAtMs);
     } catch (e) {
+      if (turnRef.current !== finalizing) return;
       setError(String((e as Error).message ?? e));
       setPhase("idle");
     }
