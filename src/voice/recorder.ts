@@ -91,6 +91,7 @@ export async function openMic(): Promise<Mic> {
       release();
     },
     level() {
+      if (ctx.state === "suspended") void ctx.resume();
       analyser.getFloatTimeDomainData(buf);
       let sum = 0;
       for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];

@@ -64,9 +64,11 @@ export interface VoiceScreenProps {
   agentReplies?: string[];
   /** Verlauf der Daniel-Nachrichten (unten rotierbar). */
   userMessages?: string[];
+  /** Gesamter Frage-Antwort-Verlauf fuer einblendbares Chat-Panel links. */
+  chatHistory?: { who: "user" | "agent"; text: string; zeit?: string }[];
 }
 
-function VoiceInner({ settingsSignal = 0, onState, onTile, suspendListening = false, externalSpeaking = false, externalLevel = 0, onStopSpeaking, agentReplies = [], userMessages = [] }: VoiceScreenProps) {
+function VoiceInner({ settingsSignal = 0, onState, onTile, suspendListening = false, externalSpeaking = false, externalLevel = 0, onStopSpeaking, agentReplies = [], userMessages = [], chatHistory = [] }: VoiceScreenProps) {
   const [settings, setSettings] = useState<VoiceSettings>(EMPTY);
   const [loaded, setLoaded] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -237,8 +239,13 @@ function VoiceInner({ settingsSignal = 0, onState, onTile, suspendListening = fa
             void abortLive();
             void startFreihandRunde();
           } else {
-            const [blob, live] = await Promise.all([mic.stop(), stopLive()]);
-            void senden(blob, live);
+            try {
+              const [blob, live] = await Promise.all([mic.stop(), stopLive()]);
+              void senden(blob, live);
+            } catch (e) {
+              setError(String((e as Error)?.message ?? e));
+              void startFreihandRunde();
+            }
           }
         }
       }, FRAME_MS);
@@ -665,6 +672,7 @@ function VoiceInner({ settingsSignal = 0, onState, onTile, suspendListening = fa
         textOut={textOut}
         agentReplies={textOut && agentReplies[agentReplies.length - 1] !== textOut ? [...agentReplies, textOut] : agentReplies}
         userMessages={textIn && userMessages[userMessages.length - 1] !== textIn ? [...userMessages, textIn] : userMessages}
+        chatHistory={chatHistory}
         liveText={liveText}
         latencyLine={[latencyLine, audioLine].filter(Boolean).join(" · ")}
         quelle={quelle}

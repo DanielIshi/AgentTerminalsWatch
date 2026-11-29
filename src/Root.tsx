@@ -184,13 +184,17 @@ export default function Root() {
     return () => window.clearTimeout(t);
   }, [navOpen]);
 
-  const agentReplies = useMemo(
-    () => feed.items.filter((e) => !istDaniel(e.von)).map((e) => e.text).filter(Boolean),
+  const chatHistory = useMemo(
+    () => feed.items.map((e) => ({ who: istDaniel(e.von) ? ("user" as const) : ("agent" as const), text: e.text, zeit: e.zeit })).filter((e) => !!e.text),
     [feed.items],
   );
+  const agentReplies = useMemo(
+    () => chatHistory.filter((e) => e.who === "agent").map((e) => e.text),
+    [chatHistory],
+  );
   const userMessages = useMemo(
-    () => feed.items.filter((e) => istDaniel(e.von)).map((e) => e.text).filter(Boolean),
-    [feed.items],
+    () => chatHistory.filter((e) => e.who === "user").map((e) => e.text),
+    [chatHistory],
   );
 
   const home = view.id === "home";
@@ -200,7 +204,7 @@ export default function Root() {
     <div className="root" data-compact={compact || undefined}>
       {toast && <div className="toast" role="status">{toast}</div>}
       <main className="root-main">
-        <VoiceScreen hidden={!home} settingsSignal={settingsSignal} onState={onState} onTile={openTile} suspendListening={readingAloud} externalSpeaking={readingAloud} externalLevel={ttsLevel} onStopSpeaking={stopReading} agentReplies={agentReplies} userMessages={userMessages} />
+        <VoiceScreen hidden={!home} settingsSignal={settingsSignal} onState={onState} onTile={openTile} suspendListening={readingAloud} externalSpeaking={readingAloud} externalLevel={ttsLevel} onStopSpeaking={stopReading} agentReplies={agentReplies} userMessages={userMessages} chatHistory={chatHistory} />
         {!home && (
           <section className="ov" aria-label={view.id === "url" ? view.title : view.id}>
             {view.id === "agents" && <div className="ov-body ov-dark"><App /></div>}

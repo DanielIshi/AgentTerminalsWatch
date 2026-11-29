@@ -1,5 +1,5 @@
 {
   "_hinweis": "Selbst gehostetes OTA-Live-Update. version.json und Bundle-ZIP schreibt scripts/release.sh aus demselben Lauf wie die Web-App. Nur das Web-Bundle; native Aenderungen brauchen eine APK.",
   "manifest": "https://apps.agentic-movers.com/atw-live/version.json",
-  "intervalMs": 60000
+  "intervalMs": 20000
 }

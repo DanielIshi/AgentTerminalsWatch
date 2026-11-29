@@ -50,7 +50,50 @@ export function useOta(isBusy: () => boolean): OtaStatus {
   busyRef.current = isBusy;
 
   useEffect(() => {
-    if (!Capacitor.isNativePlatform()) return;
+    if (!Capacitor.isNativePlatform()) {
+      // Browser-Auto-Update (Daniel 29.11.2026): kein F5 mehr noetig.
+      // Prueft ./version.json alle intervalMs (20 s) + bei Rueckkehr in den Tab.
+      // Laedt automatisch neu, sobald ein neuer Commit online ist und kein Gespraech laeuft.
+      if (APP_COMMIT === "dev") return;
+      let alive = true;
+      let pendingCommit = "";
+      const checkWeb = async () => {
+        try {
+          const r = await fetch(`./version.json?t=${Date.now()}`, { cache: "no-store" });
+          if (!alive || !r.ok) return;
+          const data = (await r.json()) as { commit?: string };
+          if (!alive) return;
+          const remote = typeof data?.commit === "string" ? data.commit.trim() : "";
+          if (!remote || remote === APP_COMMIT) {
+            pendingCommit = "";
+            setStatus({ native: false, last: "current", pending: "" });
+            return;
+          }
+          pendingCommit = remote;
+          setStatus({ native: false, last: "update-ready", pending: remote });
+          if (!busyRef.current()) window.location.reload();
+        } catch {
+          /* offline / temporaerer Fehler: naechster Takt prueft erneut */
+        }
+      };
+      const tryReload = () => {
+        if (alive && pendingCommit && !busyRef.current()) window.location.reload();
+      };
+      const onVis = () => {
+        if (!document.hidden) void checkWeb();
+      };
+      document.addEventListener("visibilitychange", onVis);
+      void checkWeb();
+      const iv = window.setInterval(() => {
+        if (pendingCommit) tryReload();
+        else void checkWeb();
+      }, otaConfig.intervalMs);
+      return () => {
+        alive = false;
+        window.clearInterval(iv);
+        document.removeEventListener("visibilitychange", onVis);
+      };
+    }
     // Bundle ist angelaufen: ohne diesen Aufruf rollt das Plugin selbst zurueck.
     void CapacitorUpdater.notifyAppReady();
     const ctl = new OtaController({
