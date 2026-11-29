@@ -19,6 +19,20 @@ stripe_webhook.py     Stripe-Webhook für App-Käufe
 tests/        pytest-Suite (99 Tests)
 ```
 
+## Release: Web, OTA und APK aus EINEM Commit (GH#4952)
+
+```bash
+scripts/release.sh            # Web + OTA + APK (APK nur bei nativen Aenderungen noetig)
+scripts/release.sh --no-apk   # nur Web und OTA-Live-Update
+```
+
+- Web: `/var/www/agentic-movers/apps/atw/` (= `dashboard.agentic-movers.com/atw/`, hinter Login).
+- OTA (selbst gehostet, kein Cloud-Dienst): `https://apps.agentic-movers.com/atw-live/version.json` + `bundle-<commit>.zip`,
+  SHA-256 im Manifest, Rollback ueber `notifyAppReady`, Aktivierung nur ausserhalb eines laufenden Gespraechs.
+- APK: wird auf gpu-server-1 gebaut (`scripts/build_apk_remote.sh`), `versionName` = `1.x-<commit>`.
+- Pruefung: `build <commit>` im Footer und in der Info-Ansicht, `dist/version.json`, `aapt dump badging`. Alle drei zeigen denselben Hash.
+- Fassaden-Adressen (Tailscale zuerst): `src/config/fassade.json`. Referenz der Optik: `docs/referenz/`.
+
 ## Lokale Entwicklung
 
 ```bash
