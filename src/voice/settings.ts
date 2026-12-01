@@ -7,7 +7,11 @@ import { Capacitor } from "@capacitor/core";
 import { AGENTEN } from "./api";
 
 export const DEFAULT_BASE_URL = "https://dashboard.agentic-movers.com/sprache-api";
-const LEGACY_BASE_URL = "https://netcup1.tail6fc7da.ts.net:8443";
+const LEGACY_BASE_URLS = new Set([
+  "https://netcup1.tail6fc7da.ts.net:8443",
+  // Alte Docker-/Emulator-Vorgabe: nur innerhalb des Containers erreichbar.
+  "http://172.17.0.1:8993",
+]);
 
 /**
  * Vorgabe-Adresse des Sprachdienstes: oeffentliches HTTPS fuer die App, ohne Tailnet-Abhaengigkeit.
@@ -57,7 +61,7 @@ export async function loadSettings(store: KeyValueStore): Promise<VoiceSettings>
   const mode = await read(K.mode);
   const savedBase = await read(K.baseUrl);
   // Nur die ehemals ausgelieferte Vorgabe migrieren, individuelle Server erhalten.
-  const legacy = savedBase?.trim().replace(/\/+$/, "") === LEGACY_BASE_URL;
+  const legacy = LEGACY_BASE_URLS.has(savedBase?.trim().replace(/\/+$/, "") ?? "");
   const baseUrl = legacy || !savedBase ? defaultBaseUrl() : savedBase;
   if (legacy) await store.set({ key: K.baseUrl, value: baseUrl });
   return {
