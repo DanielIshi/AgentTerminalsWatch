@@ -39,6 +39,13 @@ describe("settings", () => {
     expect(s.password).toBe("test");
   });
 
+  it("migriert das alte Docker-Gateway auf den oeffentlichen Sprachdienst", async () => {
+    const store = memoryStore({ "voice.baseUrl": "http://172.17.0.1:8993/" });
+    const s = await loadSettings(store);
+    expect(s.baseUrl).toBe(DEFAULT_BASE_URL);
+    expect(store.data["voice.baseUrl"]).toBe(DEFAULT_BASE_URL);
+  });
+
   it("die native Vorgabe ist oeffentliches HTTPS ohne Tailnet-Abhaengigkeit", () => {
     expect(defaultBaseUrlFor({ protocol: "https:", hostname: "localhost", origin: "https://localhost" }, true)).toBe("https://dashboard.agentic-movers.com/sprache-api");
   });
