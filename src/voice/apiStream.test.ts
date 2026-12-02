@@ -59,7 +59,7 @@ describe("verlauf", () => {
     const { c, calls } = client(() => json(200, [{ zeit: "2026-11-29T00:45:10.284Z", von: "daniel", text: "hi", kanal: "app" }]));
     const r = (await c.verlauf("2026-11-29T00:00:00Z")) as unknown[];
     expect(r).toHaveLength(1);
-    expect(calls[1].url).toBe("https://x.ts.net:8443/api/verlauf?seit=2026-11-29T00%3A00%3A00Z");
+    expect(calls[1].url).toBe("https://x.ts.net:8443/api/verlauf?seit=2026-11-29T00%3A00%3A00Z&limit=50");
     expect(calls[1].init.method).toBe("GET");
     expect((calls[1].init.headers as Record<string, string>).Authorization).toBe("Bearer t");
   });
@@ -99,10 +99,10 @@ describe("verlauf", () => {
     expect(await c.agentText("x", "CEO").catch((e) => e)).toBeDefined();
     expect(logins).toBeGreaterThanOrEqual(4);
   });
-  it("ohne seit ohne Query; Fehlerstatus bleibt am Fehler (404 = Dienst alt)", async () => {
+  it("ohne seit nur limit; Fehlerstatus bleibt am Fehler (404 = Dienst alt)", async () => {
     const { c, calls } = client(() => json(404, { detail: "nope" }));
     await expect(c.verlauf(undefined)).rejects.toMatchObject({ status: 404 });
-    expect(calls[1].url).toBe("https://x.ts.net:8443/api/verlauf");
+    expect(calls[1].url).toBe("https://x.ts.net:8443/api/verlauf?limit=50");
   });
 });
 
@@ -118,7 +118,7 @@ describe("Build-Kennung (?b=)", () => {
     await c.agentText("x", "CEO");
     expect(calls.map((x) => x.url)).toEqual([
       "https://x.ts.net:8443/api/auth/login?b=e6f26c4",
-      "https://x.ts.net:8443/api/verlauf?seit=2026-11-29T00%3A00%3A00Z&b=e6f26c4",
+      "https://x.ts.net:8443/api/verlauf?seit=2026-11-29T00%3A00%3A00Z&limit=50&b=e6f26c4",
       "https://x.ts.net:8443/api/agent?b=e6f26c4",
     ]);
     for (const x of calls) {

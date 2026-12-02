@@ -4,6 +4,7 @@
  * Das Passwort liegt nur in Capacitor Preferences, nie im APK.
  */
 import { readSse } from "./sse";
+import { VERLAUF_MAX } from "../chat/verlauf";
 
 export class SpracheError extends Error {
   constructor(message: string, public status?: number) {
@@ -208,7 +209,8 @@ export function createSpracheClient(
     const send = async () => {
       const base = normalizeBaseUrl(getConfig().baseUrl);
       const t = token ?? (await login());
-      const q = seit === undefined ? "" : `?seit=${encodeURIComponent(String(seit))}`;
+      // limit: der Server liefert hoechstens die neuesten VERLAUF_MAX (rollierender Verlauf)
+      const q = `?${seit === undefined ? "" : `seit=${encodeURIComponent(String(seit))}&`}limit=${VERLAUF_MAX}`;
       return fetchFn(tag(`${base}/api/verlauf${q}`), { method: "GET", headers: { Authorization: `Bearer ${t}` } });
     };
     let r = await send();

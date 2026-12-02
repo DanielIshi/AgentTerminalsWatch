@@ -66,6 +66,35 @@ describe("useCeoFeed", () => {
     expect(onCeo).toHaveBeenCalledTimes(1);
   });
 
+  it("von=vorab wird angezeigt, aber NICHT vorgelesen", async () => {
+    let n = 0;
+    const verlauf = async () =>
+      ++n === 1 ? [] : [row("2026-11-29T00:01:00Z", "vorab", "Moment, ich kuemmere mich"), row("2026-11-29T00:01:10Z", "ceo", "Antwort")];
+    const onCeo = vi.fn();
+    const ref = mount(verlauf, onCeo);
+    await tick(0);
+    await tick(2500);
+    expect(onCeo.mock.calls.map((c) => c[0].text)).toEqual(["Antwort"]);
+    expect(ref.feed!.items.map((i) => i.text)).toContain("Moment, ich kuemmere mich");
+  });
+
+  it("rollierend: nach 60 Eintraegen zeigt der Feed 50, und was herausgerollt ist, wird nie erneut vorgelesen", async () => {
+    const rows = Array.from({ length: 60 }, (_, i) => row(`2026-11-29T01:${String(i).padStart(2, "0")}:00Z`, "ceo", `m${i}`));
+    let n = 0;
+    // Abruf 2 liefert 60 neue; Abruf 3 liefert dieselben 60 noch einmal (z.B. seit zurueckgesetzt)
+    const verlauf = async () => (++n === 1 ? [] : rows);
+    const onCeo = vi.fn();
+    const ref = mount(verlauf, onCeo);
+    await tick(0);
+    await tick(2500);
+    expect(ref.feed!.items).toHaveLength(50);
+    expect(ref.feed!.items[0].text).toBe("m10");
+    expect(onCeo).toHaveBeenCalledTimes(60);
+    await tick(2500);
+    expect(onCeo).toHaveBeenCalledTimes(60); // m0..m9 sind aus dem State, aber der Merker kennt sie noch
+    expect(ref.feed!.items).toHaveLength(50);
+  });
+
   it("Ausgangslage leer: die erste spaetere Nachricht wird trotzdem gemeldet", async () => {
     let n = 0;
     const verlauf = async () => (++n === 1 ? [] : [row("2026-11-29T00:01:00Z", "ceo", "erste")]);

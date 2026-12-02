@@ -9,7 +9,7 @@ import { Preferences } from "@capacitor/preferences";
 import { createSpracheClient, type SpracheConfig } from "../voice/api";
 import { loadSettings } from "../voice/settings";
 import { APP_COMMIT } from "../buildInfo";
-import { istDaniel, mergeVerlauf, parseVerlauf, toMs, VerlaufPoller, type Eintrag, type PollStatus } from "./verlauf";
+import { mergeVerlauf, sollVorlesen, parseVerlauf, toMs, VerlaufPoller, type Eintrag, type PollStatus } from "./verlauf";
 
 export interface ChatClient {
   verlauf(seit?: number | string): Promise<unknown>;
@@ -68,7 +68,7 @@ export function useCeoFeed(client: Pick<ChatClient, "verlauf"> | null, onCeo?: (
           const key = `${toMs(r.zeit)}|${r.von}|${r.text}`;
           if (seen.has(key)) continue;
           seen.add(key);
-          if (!first && !istDaniel(r.von)) onCeoRef.current?.(r);
+          if (!first && sollVorlesen(r.von)) onCeoRef.current?.(r);
         }
         return rows;
       },

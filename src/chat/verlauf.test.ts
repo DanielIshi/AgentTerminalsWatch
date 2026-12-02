@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { istDaniel, mergeVerlauf, normKanal, parseVerlauf, toMs, VerlaufPoller, type Eintrag } from "./verlauf";
+import { istDaniel, mergeVerlauf, sollVorlesen, VERLAUF_MAX, normKanal, parseVerlauf, toMs, VerlaufPoller, type Eintrag } from "./verlauf";
 
 const e = (zeit: number | string, von: string, text: string, kanal = "app"): Eintrag => ({ zeit, von, text, kanal });
 
@@ -62,11 +62,25 @@ describe("mergeVerlauf", () => {
     const m = mergeVerlauf([e(1_700_000_000, "daniel", "ok")], [e(1_700_001_000, "daniel", "ok")]);
     expect(m).toHaveLength(2);
   });
-  it("begrenzt auf die letzten 200", () => {
-    const viele = Array.from({ length: 250 }, (_, i) => e(i + 1, "ceo", `t${i}`));
+  it("rollierend: nur die letzten VERLAUF_MAX (50), aeltere fliegen raus", () => {
+    expect(VERLAUF_MAX).toBe(50);
+    const viele = Array.from({ length: 80 }, (_, i) => e(i + 1, "ceo", `t${i}`));
     const m = mergeVerlauf([], viele);
-    expect(m).toHaveLength(200);
-    expect(m[199].text).toBe("t249");
+    expect(m).toHaveLength(50);
+    expect(m[0].text).toBe("t30");
+    expect(m[49].text).toBe("t79");
+    // eine weitere Nachricht schiebt die aelteste hinaus
+    const n = mergeVerlauf(m, [e(100, "daniel", "neu")]);
+    expect(n).toHaveLength(50);
+    expect(n[0].text).toBe("t31");
+    expect(n[49].text).toBe("neu");
+  });
+});
+
+describe("sollVorlesen", () => {
+  it("Agenten ja; Daniel und die Schnellmodell-Bestaetigung (vorab) nie", () => {
+    for (const v of ["ceo", "CEO", "ict", "operations"]) expect(sollVorlesen(v)).toBe(true);
+    for (const v of ["daniel", "Du", "vorab", "VORAB"]) expect(sollVorlesen(v)).toBe(false);
   });
 });
 

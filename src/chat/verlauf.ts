@@ -13,7 +13,8 @@ export interface Eintrag {
 }
 
 export const POLL_MS = 3000;
-const MAX = 200;
+/** Rollierender Verlauf: es bleiben nur die letzten VERLAUF_MAX Eintraege (Anzeige, State und Abruf). Eine Stelle. */
+export const VERLAUF_MAX = 50;
 const DEDUPE_MS = 120_000;
 
 export function toMs(z: number | string): number {
@@ -24,6 +25,11 @@ export function toMs(z: number | string): number {
 
 export function istDaniel(von: string): boolean {
   return ["daniel", "du", "user", "ich", "human", "nutzer"].includes(von.trim().toLowerCase());
+}
+
+/** Vorgelesen wird, was ein Agent sagt: nicht Daniels eigene Worte und nicht die Schnellmodell-Bestaetigung ("vorab"). */
+export function sollVorlesen(von: string): boolean {
+  return !istDaniel(von) && von.trim().toLowerCase() !== "vorab";
 }
 
 export function normKanal(k: string): string {
@@ -68,7 +74,7 @@ export function mergeVerlauf(alt: Eintrag[], neu: Eintrag[]): Eintrag[] {
     if (!dup) all.push(n);
   }
   all.sort((a, b) => toMs(a.zeit) - toMs(b.zeit));
-  return all.slice(-MAX);
+  return all.slice(-VERLAUF_MAX);
 }
 
 export type PollStatus = "ok" | "fehlt" | "fehler";
