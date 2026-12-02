@@ -265,7 +265,7 @@ function VoiceInner({ settingsSignal = 0, onState, onTile, suspendListening = fa
   }, [ensureMic]);
 
   const senden = useCallback(
-    async (blob: Blob, live: LiveResult | null = null, startedAtMs?: number) => {
+    async (blob: Blob, live: LiveResult | null = null, startedAtMs?: number, typed = false) => {
       const my = ++turnRef.current;
       const gueltig = () => turnRef.current === my; // false nach Abbrechen
       // Satzweises Audio: Satz 1 sofort, die weiteren lueckenlos hinterher; Tipp (stopPlayback) verwirft den Rest.
@@ -287,7 +287,7 @@ function VoiceInner({ settingsSignal = 0, onState, onTile, suspendListening = fa
       setLatencyLine("");
       if (live?.text) {
         setTextIn(live.text);
-        setQuelle("Gerät");
+        setQuelle(typed ? "Text" : "Gerät");
       }
       try {
         const r = await runTurn({
@@ -295,6 +295,7 @@ function VoiceInner({ settingsSignal = 0, onState, onTile, suspendListening = fa
           agent: settingsRef.current.agent,
           audio: blob,
           live,
+          typed,
           startedAtMs,
           onText: (t, q) => {
             if (!gueltig()) return;
@@ -406,6 +407,20 @@ function VoiceInner({ settingsSignal = 0, onState, onTile, suspendListening = fa
     }
     onStopSpeaking?.();
     setOutLevel(0);
+  };
+  /** Getippte Nachricht: gleicher Weg wie Sprache (Agent -> Antwort -> Vorlesen), nur ohne STT. */
+  const sendText = (raw: string) => {
+    const text = raw.trim();
+    if (!text) return;
+    stopTimer();
+    micSession.current?.cancel(); // laufende Aufnahme/Freihand-Runde verwerfen, senden() startet die naechste
+    void abortLive();
+    setLevel(0);
+    setLiveText("");
+    stopPlayback();
+    setInfo("");
+    phaseRef.current = "sending";
+    void senden(new Blob([]), { text, firstWordMs: null, endMs: null, ok: true }, Date.now(), true);
   };
   const cancelTurn = () => {
     queueRef.current?.stop();
@@ -692,6 +707,7 @@ function VoiceInner({ settingsSignal = 0, onState, onTile, suspendListening = fa
         error={error}
         info={info}
         onTile={(t) => onTile?.(t)}
+        onSendText={sendText}
       />
     </div>
   );

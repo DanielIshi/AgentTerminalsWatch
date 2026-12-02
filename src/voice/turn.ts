@@ -7,7 +7,7 @@ import { SpracheError, type Rundlauf, type SpracheAntwort } from "./api";
 import type { LiveResult } from "./liveStt";
 import type { AudioChunk } from "./audioQueue";
 
-export type Quelle = "Gerät" | "Server";
+export type Quelle = "Gerät" | "Server" | "Text";
 
 export interface Latenz {
   geraetErstesWortMs: number | null;
@@ -68,6 +68,8 @@ export async function runTurn(o: {
   agent: string;
   audio?: Blob;
   live?: LiveResult | null;
+  /** Getippter Text (kein STT): gleicher Weg wie Sprache, Quelle "Text". */
+  typed?: boolean;
   onText: (text: string, quelle: Quelle) => void;
   onReply: (text: string) => void;
   /** Satzweises Audio: jedes Stueck sofort weiterreichen (Warteschlange spielt es ab). */
@@ -85,9 +87,9 @@ export async function runTurn(o: {
   };
 
   let text = (o.live?.text ?? "").trim();
-  let quelle: Quelle = "Gerät";
+  let quelle: Quelle = o.typed ? "Text" : "Gerät";
   if (text) {
-    o.onText(text, "Gerät");
+    o.onText(text, quelle);
   } else {
     quelle = "Server";
     if (!o.audio) throw new SpracheError("Keine Aufnahme");

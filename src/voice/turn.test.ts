@@ -26,6 +26,23 @@ describe("formatLatenz", () => {
   });
 });
 
+describe("runTurn getippt", () => {
+  it("typed: kein STT, Quelle Text, Antwort geht an tts", async () => {
+    const c = client();
+    const texts: string[][] = [];
+    const r = await runTurn({
+      client: c, agent: "HAUSPLANER", typed: true,
+      live: { text: "hallo", firstWordMs: null, endMs: null, ok: true },
+      onText: (t, q) => texts.push([t, q]), onReply: () => undefined,
+    });
+    expect(c.stt).not.toHaveBeenCalled();
+    expect(c.agentText).toHaveBeenCalledWith("hallo", "HAUSPLANER");
+    expect(c.tts).toHaveBeenCalledWith("guten tag");
+    expect(texts).toEqual([["hallo", "Text"]]);
+    expect(r.quelle).toBe("Text");
+  });
+});
+
 describe("runTurn", () => {
   it("Text vom Geraet: kein Server-STT, Audio nicht noetig, Quelle Gerät", async () => {
     const c = client();

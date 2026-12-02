@@ -22,12 +22,15 @@ export default function ChatView({
   client: injected,
   feed,
   agent = DEFAULT_AGENT,
+  onAntwort,
 }: {
   client?: ChatClient | null;
   /** Gemeinsamer Verlauf aus dem Root (der laeuft auch bei geschlossener Ansicht). Ohne: eigener. */
   feed?: CeoFeed;
   /** Mit wem gesprochen wird (spaeter pro Nutzer waehlbar); Vorgabe CEO. */
   agent?: string;
+  /** Antwort des Text-Wegs (zum Vorlesen). */
+  onAntwort?: (text: string) => void;
 }) {
   const dflt = useSpracheClient();
   const client = injected ?? dflt;
@@ -52,6 +55,7 @@ export default function ChatView({
     addLocal({ zeit: new Date().toISOString(), von: "daniel", text: t, kanal: "app", lokal: true });
     try {
       const r = await client.agentText(t, agent);
+      if (r.antwort) onAntwort?.(r.antwort);
       if (r.antwort) addLocal({ zeit: new Date().toISOString(), von: agent.toLowerCase(), text: r.antwort, kanal: "app", lokal: true });
     } catch (e) {
       if ((e as { status?: number })?.status === 404) setTextWegFehlt(true);

@@ -97,7 +97,7 @@
   .home-agent select { font-size: 10px; max-width: 34cqw; }
   .home-modes button { padding: 4px 8px; font-size: 9px; }
   .home-cap { min-height: 0; gap: 4px; }
-  .home-hint, .home-info, .home-lat, .home-pill { display: none; }
+  .home-hint, .home-info, .home-lat, .home-pill, .home-text { display: none; }
   /* Uhr: CEO oben eine Zeile, Daniel unten eine Zeile */
   .home-ceo { height: 1.5em; font-size: 12px; padding-top: 0; }
   .home-ceo .home-reply { font-size: 12px; max-height: 1.4em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -129,3 +129,9 @@
 .home-pill[data-state="aus"] { color: #8d98a5; }
 .home-listen[data-state="denkt"] svg { animation: home-spin 1.2s linear infinite; }
 @keyframes home-spin { to { transform: rotate(360deg); } }
+
+/* Tippen statt Sprechen (Texteingabe auf dem Startbildschirm) */
+.home-text { display: flex; gap: 8px; width: min(96vw, 560px); }
+.home-text input { flex: 1; min-width: 0; padding: 9px 14px; border-radius: 999px; border: 1px solid var(--cy-d); background: rgba(10, 24, 42, .85); color: #fff; font-size: 16px; }
+.home-text button { padding: 0 16px; border-radius: 999px; border: 0; background: #2563eb; color: #fff; font-size: 14px; }
+.home-text button:disabled { background: #1b2533; color: #7f9bb5; }

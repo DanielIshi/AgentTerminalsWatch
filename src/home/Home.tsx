@@ -44,6 +44,8 @@ export interface HomeProps {
   error: string;
   info: string;
   onTile: (t: Tile) => void;
+  /** Getippte Nachricht an den gewaehlten Agenten (wenn Sprechen nicht geht). */
+  onSendText?: (text: string) => void;
 }
 
 const TILE_SIZE = 17; // % des Feldes, passt zu tiles.test.ts
@@ -57,6 +59,7 @@ const AMPEL_TITLE: Record<Ampel, string> = {
 };
 
 export default function Home(p: HomeProps) {
+  const [textDraft, setTextDraft] = useState("");
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [page, setPage] = useState(0);
@@ -268,6 +271,28 @@ export default function Home(p: HomeProps) {
           </div>
         ) : (
           !p.error && <div className="home-hint">{p.orbLabel}</div>
+        )}
+        {p.onSendText && (
+          <form
+            className="home-text"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const t = textDraft.trim();
+              if (!t) return;
+              setTextDraft("");
+              p.onSendText?.(t);
+            }}
+          >
+            <input
+              aria-label="Nachricht tippen"
+              value={textDraft}
+              placeholder={`Tippen statt sprechen (an ${p.agent})`}
+              autoComplete="off"
+              enterKeyHint="send"
+              onChange={(e) => setTextDraft(e.target.value)}
+            />
+            <button type="submit" aria-label="Senden" disabled={!textDraft.trim()}>Senden</button>
+          </form>
         )}
         <span className="home-pill" data-state={p.uiState}>
           <select

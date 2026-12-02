@@ -33,6 +33,23 @@ async function mount(c: ChatClient) {
   });
 }
 
+describe("ChatView Vorlesen", () => {
+  it("die Antwort des Text-Wegs geht an onAntwort (Vorleser)", async () => {
+    const onAntwort = vi.fn();
+    const c = client();
+    render(<ChatView client={c} onAntwort={onAntwort} />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    fireEvent.change(screen.getByLabelText("Nachricht"), { target: { value: "Hallo" } });
+    await act(async () => {
+      fireEvent.submit(screen.getByLabelText("Nachricht").closest("form")!);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(onAntwort).toHaveBeenCalledWith("Verstanden.");
+  });
+});
+
 describe("ChatView", () => {
   it("Daniel rechts, CEO links, je mit Kanal-Kennzeichnung App oder Telegram", async () => {
     await mount(client());
