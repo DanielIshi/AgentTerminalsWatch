@@ -66,6 +66,46 @@ describe("useCeoFeed", () => {
     expect(onCeo).toHaveBeenCalledTimes(1);
   });
 
+  describe("Start-Nachholen (Belegfall 02.12. 23:23: Nachricht vor App-Start wurde nie vorgelesen)", () => {
+    const NOW = Date.parse("2026-12-02T23:30:00Z");
+    const min = (m: number) => new Date(NOW - m * 60_000).toISOString();
+    beforeEach(() => {
+      vi.setSystemTime(NOW);
+      localStorage.clear();
+    });
+
+    it("App-Start NACH einer Agent-Nachricht: sie wird vorgelesen, Daniels nicht", async () => {
+      const onCeo = vi.fn();
+      mount(async () => [row(min(10), "daniel", "frage"), row(min(6), "ceo", "Antwort vor dem Start")], onCeo);
+      await tick(0);
+      expect(onCeo.mock.calls.map((c) => c[0].text)).toEqual(["Antwort vor dem Start"]);
+    });
+
+    it("nur die letzten 3, nichts aelter als 30 min, nichts von vorab", async () => {
+      const onCeo = vi.fn();
+      mount(
+        async () => [row(min(40), "ceo", "zu alt"), row(min(20), "ceo", "a"), row(min(15), "ceo", "b"), row(min(12), "vorab", "v"), row(min(10), "ceo", "c"), row(min(5), "ict", "d")],
+        onCeo,
+      );
+      await tick(0);
+      expect(onCeo.mock.calls.map((c) => c[0].text)).toEqual(["b", "c", "d"]);
+    });
+
+    it("Merker: bei der naechsten Sitzung wird nichts erneut vorgelesen, nur Neueres", async () => {
+      const rows = [row(min(6), "ceo", "schon gehoert")];
+      const verlauf = async () => rows;
+      mount(verlauf, vi.fn());
+      await tick(0);
+      expect(localStorage.getItem("atw.lastSpoken")).toBe(String(Date.parse(min(6))));
+      cleanup();
+      rows.push(row(min(1), "ceo", "neu seit dem Schliessen"));
+      const onCeo = vi.fn();
+      mount(verlauf, onCeo);
+      await tick(0);
+      expect(onCeo.mock.calls.map((c) => c[0].text)).toEqual(["neu seit dem Schliessen"]);
+    });
+  });
+
   it("von=vorab wird angezeigt, aber NICHT vorgelesen", async () => {
     let n = 0;
     const verlauf = async () =>

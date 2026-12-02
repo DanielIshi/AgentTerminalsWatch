@@ -49,6 +49,42 @@ export interface CeoFeed {
   addLocal(e: Eintrag): void;
 }
 
+const LAST_SPOKEN_KEY = "atw.lastSpoken";
+/** Beim Start hoechstens so viele Agent-Nachrichten nachholen, und keine aelter als NACHHOLEN_MS. */
+export const NACHHOLEN_MAX = 3;
+export const NACHHOLEN_MS = 30 * 60_000;
+
+function lastSpoken(): number {
+  try {
+    return Number(localStorage.getItem(LAST_SPOKEN_KEY)) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** Alles bis zur neuesten gesehenen Zeit gilt als erledigt (vorgelesen oder bewusst uebergangen). */
+function merkeVorgelesen(rows: Eintrag[]): void {
+  const neu = Math.max(0, ...rows.map((r) => toMs(r.zeit)));
+  if (neu <= lastSpoken()) return;
+  try {
+    localStorage.setItem(LAST_SPOKEN_KEY, String(neu));
+  } catch {
+    /* ohne Speicher: nur dieser Lauf */
+  }
+}
+
+/**
+ * Ausgangslage beim App-Start: Agent-Nachrichten, die seit dem letzten Vorlesen eintrafen (z.B. waehrend die App zu war),
+ * werden nachgeholt: die letzten NACHHOLEN_MAX, nicht aelter als NACHHOLEN_MS.
+ */
+export function startNachholen(rows: Eintrag[], now = Date.now()): Eintrag[] {
+  const seit = lastSpoken();
+  return rows
+    .filter((r) => sollVorlesen(r.von) && toMs(r.zeit) > seit && now - toMs(r.zeit) < NACHHOLEN_MS)
+    .sort((a, b) => toMs(a.zeit) - toMs(b.zeit))
+    .slice(-NACHHOLEN_MAX);
+}
+
 export function useCeoFeed(client: Pick<ChatClient, "verlauf"> | null, onCeo?: (e: Eintrag) => void): CeoFeed {
   const [items, setItems] = useState<Eintrag[]>([]);
   const [status, setStatus] = useState<PollStatus | "">("");
@@ -64,12 +100,15 @@ export function useCeoFeed(client: Pick<ChatClient, "verlauf"> | null, onCeo?: (
         const rows = parseVerlauf(await client.verlauf(seit));
         const first = baseline;
         baseline = false;
+        const nachholen = first ? startNachholen(rows) : [];
         for (const r of rows) {
           const key = `${toMs(r.zeit)}|${r.von}|${r.text}`;
           if (seen.has(key)) continue;
           seen.add(key);
           if (!first && sollVorlesen(r.von)) onCeoRef.current?.(r);
         }
+        for (const r of nachholen) onCeoRef.current?.(r);
+        merkeVorgelesen(rows);
         return rows;
       },
       onNeu: (rows) => setItems((old) => mergeVerlauf(old, rows)),
