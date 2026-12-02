@@ -33,6 +33,22 @@ async function mount(c: ChatClient) {
   });
 }
 
+describe("ChatView Abspielknopf", () => {
+  it("jede Agent-Nachricht hat ▶ (Daniels nicht); Klick ruft onPlay mit diesem Text; laufend ■", async () => {
+    const onPlay = vi.fn();
+    const { rerender } = render(<ChatView client={client()} onPlay={onPlay} playingText="" />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const knoepfe = screen.getAllByRole("button", { name: "Nachricht vorlesen" });
+    expect(knoepfe).toHaveLength(1);
+    fireEvent.click(knoepfe[0]);
+    expect(onPlay).toHaveBeenCalledWith("Alles im Plan.");
+    rerender(<ChatView client={client()} onPlay={onPlay} playingText="Alles im Plan." />);
+    expect(screen.getByRole("button", { name: "Vorlesen stoppen" })).toBeTruthy();
+  });
+});
+
 describe("ChatView Vorlesen", () => {
   it("die Antwort des Text-Wegs geht an onAntwort (Vorleser)", async () => {
     const onAntwort = vi.fn();

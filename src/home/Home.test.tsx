@@ -46,6 +46,23 @@ describe("Home: Transkript und Latenz", () => {
   });
 });
 
+describe("Abspielknopf je Agent-Nachricht", () => {
+  it("oben an der Antwort und im Gesamt-Verlauf: Klick ruft onPlay mit genau diesem Text; laufend zeigt Stopp", () => {
+    const onPlay = vi.fn();
+    const hist = [{ who: "user" as const, text: "frage", von: "daniel" }, { who: "agent" as const, text: "antwort eins", von: "ceo" }];
+    const { rerender } = render(<Home {...base} textOut="antwort eins" chatHistory={hist} onPlay={onPlay} playingText="" />);
+    fireEvent.click(screen.getByRole("button", { name: "Antwort vorlesen" }));
+    expect(onPlay).toHaveBeenLastCalledWith("antwort eins");
+    fireEvent.click(screen.getByRole("button", { name: "Gesamten Frage-Antwort-Verlauf ein- oder ausblenden" }));
+    const drawer = screen.getByLabelText("Gesamter Gesprächsverlauf");
+    expect(drawer.querySelectorAll(".play-btn").length).toBe(1); // nur Agent-Nachrichten, nicht Daniels
+    fireEvent.click(drawer.querySelector(".play-btn")!);
+    expect(onPlay).toHaveBeenLastCalledWith("antwort eins");
+    rerender(<Home {...base} textOut="antwort eins" chatHistory={hist} onPlay={onPlay} playingText="antwort eins" />);
+    expect(screen.getAllByRole("button", { name: "Vorlesen stoppen" }).length).toBe(2);
+  });
+});
+
 it("zeigt alle geladenen Nachrichten mit ihrem urspruenglichen Absender", () => {
   const chatHistory = Array.from({ length: 45 }, (_, i) => ({ who: "agent" as const, text: `Nachricht ${i}`, von: i === 0 ? "ICT" : "CEO" }));
   render(<Home {...base} agent="Marketing" chatHistory={chatHistory} />);

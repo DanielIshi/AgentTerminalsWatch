@@ -150,6 +150,31 @@ describe("Vorleser", () => {
   });
 });
 
+describe("Vorleser.speakNow (haendliches Abspielen)", () => {
+  it("liest genau diesen Text, auch bei Vorlesen=aus, Dedupe und Beschaeftigt; meldet den laufenden Text", async () => {
+    const s = setup({ enabled: false, busy: true });
+    const cur: (string | null)[] = [];
+    (s.v as any).o.onCurrent = (t: string | null) => cur.push(t);
+    s.v.noteSpoken("hallo");
+    await s.v.speakNow("hallo");
+    expect(s.played).toEqual(["hallo"]);
+    expect(cur).toEqual(["hallo", null]);
+  });
+  it("clear() (Stopp) bricht nach dem laufenden Stueck ab", async () => {
+    const s = setup();
+    const lang = Array.from({ length: 60 }, (_, i) => `Das ist Satz Nummer ${i} mit etwas Text.`).join(" ");
+    s.play.mockImplementationOnce(async () => void s.v.clear());
+    await s.v.speakNow(lang);
+    expect(s.tts).toHaveBeenCalledTimes(1);
+  });
+  it("ein neues speakNow ersetzt das laufende (kein Ueberlappen)", async () => {
+    const s = setup();
+    await Promise.all([s.v.speakNow("a"), s.v.speakNow("b")]);
+    expect(s.maxActive()).toBe(1);
+    expect(s.played).toContain("b");
+  });
+});
+
 describe("Vorleser onSpeaking", () => {
   it("meldet true beim Sprechen und false am Ende (Freihand darf wieder zuhoeren)", async () => {
     const ev: boolean[] = [];

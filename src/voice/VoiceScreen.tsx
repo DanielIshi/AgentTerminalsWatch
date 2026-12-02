@@ -66,9 +66,12 @@ export interface VoiceScreenProps {
   userMessages?: string[];
   /** Gesamter Frage-Antwort-Verlauf fuer einblendbares Chat-Panel links. */
   chatHistory?: { who: "user" | "agent"; text: string; zeit?: number | string; von?: string }[];
+  /** Knopf an einer Agent-Nachricht: genau diese vorlesen; playingText ist der gerade laufende Text. */
+  onPlay?: (text: string) => void;
+  playingText?: string;
 }
 
-function VoiceInner({ settingsSignal = 0, onState, onTile, suspendListening = false, externalSpeaking = false, externalLevel = 0, onStopSpeaking, agentReplies = [], userMessages = [], chatHistory = [] }: VoiceScreenProps) {
+function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, suspendListening = false, externalSpeaking = false, externalLevel = 0, onStopSpeaking, agentReplies = [], userMessages = [], chatHistory = [] }: VoiceScreenProps) {
   const [settings, setSettings] = useState<VoiceSettings>(EMPTY);
   const [loaded, setLoaded] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -708,6 +711,8 @@ function VoiceInner({ settingsSignal = 0, onState, onTile, suspendListening = fa
         info={info}
         onTile={(t) => onTile?.(t)}
         onSendText={sendText}
+        onPlay={onPlay}
+        playingText={playingText}
       />
     </div>
   );

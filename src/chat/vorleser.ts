@@ -55,8 +55,14 @@ export class Vorleser {
       now?: () => number;
       /** true, sobald er zu sprechen beginnt; false, wenn er fertig ist oder aufschiebt (Freihand hoert dann wieder zu). */
       onSpeaking?: (speaking: boolean) => void;
+      /** Der Text, der gerade gesprochen wird (null: nichts) - fuer den Stopp-Knopf an genau dieser Nachricht. */
+      onCurrent?: (text: string | null) => void;
     },
   ) {}
+
+  /** Zaehlt jeden Stopp/Ersatz hoch; ein laufendes Vorlesen merkt daran, dass es abbrechen soll. */
+  private gen = 0;
+  private manualActive = false;
 
   private now() {
     return (this.o.now ?? Date.now)();
@@ -82,8 +88,46 @@ export class Vorleser {
     void this.drain();
   }
 
+  /** Stopp: Warteschlange leeren, laufendes Vorlesen hoert nach dem aktuellen Stueck auf. */
   clear(): void {
     this.queue = [];
+    this.gen++;
+    if (this.manualActive) {
+      this.manualActive = false;
+      this.o.onCurrent?.(null);
+      this.o.onSpeaking?.(false);
+    }
+  }
+
+  /**
+   * Haendliches Abspielen (Knopf an einer Nachricht): genau dieser Text, sofort. Gilt auch bei "Vorlesen aus",
+   * ohne Dedupe und ohne auf Aufnahme zu warten; ein laufendes Vorlesen wird dadurch ersetzt.
+   */
+  async speakNow(text: string): Promise<void> {
+    const t = text.trim();
+    if (!t) return;
+    const g = ++this.gen;
+    this.queue = [];
+    this.spoken.set(norm(t), this.now());
+    this.o.onCurrent?.(text);
+    this.o.onSpeaking?.(true);
+    this.manualActive = true;
+    try {
+      for (const part of splitForTts(t)) {
+        if (this.gen !== g) break;
+        const audio = await this.o.tts(part);
+        if (this.gen !== g) break;
+        await this.o.play(audio);
+      }
+    } catch (e) {
+      this.lastError = String((e as Error)?.message ?? e);
+    } finally {
+      if (this.gen === g) {
+        this.manualActive = false;
+        this.o.onCurrent?.(null);
+        this.o.onSpeaking?.(false);
+      }
+    }
   }
 
   /** Arbeitet die Warteschlange ab, soweit Daniel nicht gerade spricht. Mehrfachaufruf teilt sich einen Lauf. */
@@ -101,6 +145,7 @@ export class Vorleser {
     const set = (v: boolean) => {
       if (speaking === v) return;
       speaking = v;
+      if (!v && this.manualActive) return; // das haendliche Abspielen meldet sein Ende selbst
       this.o.onSpeaking?.(v);
     };
     try {
@@ -122,13 +167,19 @@ export class Vorleser {
       if (this.recent(k)) continue;
       this.spoken.set(k, this.now());
       set(true);
+      const g = this.gen;
+      this.o.onCurrent?.(text);
       try {
         for (const part of splitForTts(text)) {
-          if (!this.o.enabled()) break;
-          await this.o.play(await this.o.tts(part));
+          if (!this.o.enabled() || this.gen !== g) break;
+          const audio = await this.o.tts(part);
+          if (this.gen !== g) break;
+          await this.o.play(audio);
         }
       } catch (e) {
         this.lastError = String((e as Error)?.message ?? e);
+      } finally {
+        if (this.gen === g || !this.manualActive) this.o.onCurrent?.(null);
       }
     }
   }

@@ -6,6 +6,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { istDaniel, normKanal, toMs } from "./verlauf";
 import { useCeoFeed, useSpracheClient, type CeoFeed, type ChatClient } from "./useCeoFeed";
+import PlayButton from "./PlayButton";
 import "./chat.css";
 
 export type { ChatClient };
@@ -23,6 +24,8 @@ export default function ChatView({
   feed,
   agent = DEFAULT_AGENT,
   onAntwort,
+  onPlay,
+  playingText,
 }: {
   client?: ChatClient | null;
   /** Gemeinsamer Verlauf aus dem Root (der laeuft auch bei geschlossener Ansicht). Ohne: eigener. */
@@ -31,6 +34,9 @@ export default function ChatView({
   agent?: string;
   /** Antwort des Text-Wegs (zum Vorlesen). */
   onAntwort?: (text: string) => void;
+  /** Haendliches Vorlesen einer Nachricht (Knopf) und der Text, der gerade laeuft. */
+  onPlay?: (text: string) => void;
+  playingText?: string;
 }) {
   const dflt = useSpracheClient();
   const client = injected ?? dflt;
@@ -78,6 +84,7 @@ export default function ChatView({
               {normKanal(e.kanal) && <span className="chat-kanal" data-kanal={normKanal(e.kanal)}>{normKanal(e.kanal)}</span>}
               <span>{istDaniel(e.von) ? "Du" : e.von.toUpperCase() || "CEO"}</span>
               <span>{hhmm(e.zeit)}</span>
+              {!istDaniel(e.von) && <PlayButton text={e.text} playingText={playingText} onPlay={onPlay} />}
             </div>
           </div>
         ))}

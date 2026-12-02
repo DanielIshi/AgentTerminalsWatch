@@ -7,6 +7,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import Orb, { type OrbPhase, type OrbState } from "./Orb";
 import { fetchAmpelFirst, type Ampel } from "./ampel";
 import { capacityFor, FASSADE, paginate, ringPositions, TILES, type Tile } from "./tiles";
+import PlayButton from "../chat/PlayButton";
 import "./home.css";
 
 export interface HomeProps {
@@ -46,6 +47,10 @@ export interface HomeProps {
   onTile: (t: Tile) => void;
   /** Getippte Nachricht an den gewaehlten Agenten (wenn Sprechen nicht geht). */
   onSendText?: (text: string) => void;
+  /** Haendliches Vorlesen einer Agent-Nachricht (Knopf an der Nachricht). */
+  onPlay?: (text: string) => void;
+  /** Der Text, der gerade vorgelesen wird (dessen Knopf zeigt Stopp). */
+  playingText?: string;
 }
 
 const TILE_SIZE = 17; // % des Feldes, passt zu tiles.test.ts
@@ -187,6 +192,7 @@ export default function Home(p: HomeProps) {
           {shownReply && (
             <div key={`r-${replyIdx}`} className={`home-reply home-anim-${replyDir}`} data-testid="reply-text">{shownReply}</div>
           )}
+          {shownReply && <PlayButton text={shownReply} playingText={p.playingText} onPlay={p.onPlay} label="Antwort vorlesen" />}
           {replies.length > 1 && (
             <div className="home-rot-col">
               <button type="button" className="home-rot-btn" aria-label="Ältere Antwort" onClick={() => rotReply(1)}>▲</button>
@@ -207,6 +213,7 @@ export default function Home(p: HomeProps) {
             {p.chatHistory.map((m, i) => (
               <div key={i} className={`home-chat-msg home-chat-${m.who}`}>
                 <b>{m.who === "user" ? "Du" : (m.von || "Agent")}:</b> {m.text}
+                {m.who === "agent" && <PlayButton text={m.text} playingText={p.playingText} onPlay={p.onPlay} />}
               </div>
             ))}
           </div>

@@ -86,9 +86,11 @@ export default function Root() {
       isBusy: () => ["recording", "sending", "playing"].includes(voiceRef.current.phase),
       enabled: () => vorlesenRef.current,
       onSpeaking: (v) => { readingRef.current = v; setReadingAloud(v); },
+      onCurrent: (t) => setPlayingText(t ?? ""),
     });
   }
   const vorleser = vorleserRef.current;
+  const playingTextRef = useRef("");
   const feed = useCeoFeed(client, (e) => vorleser.enqueue(e.text));
   // Tipp auf die Entitaet waehrend des Vorlesens: stoppen und Rest verwerfen.
   const stopReading = useCallback(() => {
@@ -96,8 +98,19 @@ export default function Root() {
     ttsAudio.current?.pause();
     ttsAudio.current?.dispatchEvent(new Event("ended"));
   }, [vorleser]);
+  const [playingText, setPlayingText] = useState("");
+  // Knopf an einer Nachricht: genau diese vorlesen; laeuft sie schon, stoppt derselbe Knopf.
+  const playText = useCallback(
+    (text: string) => {
+      stopReading();
+      if (playingTextRef.current === text) return;
+      void vorleser.speakNow(text).then(() => setVorleseFehler(vorleser.lastError));
+    },
+    [vorleser, stopReading],
+  );
   const [vorleseFehler, setVorleseFehler] = useState("");
   const [audioInfo, setAudioInfo] = useState("");
+  playingTextRef.current = playingText;
   const [readingAloud, setReadingAloud] = useState(false);
   const [ttsLevel, setTtsLevel] = useState(0);
   const [toast, setToast] = useState("");
@@ -205,11 +218,11 @@ export default function Root() {
     <div className="root" data-compact={compact || undefined}>
       {toast && <div className="toast" role="status">{toast}</div>}
       <main className="root-main">
-        <VoiceScreen hidden={!home} settingsSignal={settingsSignal} onState={onState} onTile={openTile} suspendListening={readingAloud} externalSpeaking={readingAloud} externalLevel={ttsLevel} onStopSpeaking={stopReading} agentReplies={agentReplies} userMessages={userMessages} chatHistory={chatHistory} />
+        <VoiceScreen hidden={!home} settingsSignal={settingsSignal} onState={onState} onTile={openTile} suspendListening={readingAloud} externalSpeaking={readingAloud} externalLevel={ttsLevel} onStopSpeaking={stopReading} onPlay={playText} playingText={playingText} agentReplies={agentReplies} userMessages={userMessages} chatHistory={chatHistory} />
         {!home && (
           <section className="ov" aria-label={view.id === "url" ? view.title : view.id}>
             {view.id === "agents" && <div className="ov-body ov-dark"><App /></div>}
-            {view.id === "gespraech" && <div className="ov-body"><ChatView client={client} feed={feed} agent={voice.agent} onAntwort={(t) => vorleser.enqueue(t)} /></div>}
+            {view.id === "gespraech" && <div className="ov-body"><ChatView client={client} feed={feed} agent={voice.agent} onAntwort={(t) => vorleser.enqueue(t)} onPlay={playText} playingText={playingText} /></div>}
             {view.id === "info" && <Info ota={ota} vorlesen={vorlesen} vorleseFehler={vorleseFehler} audioInfo={audioInfo} />}
             {view.id === "url" && <UrlView title={view.title} urls={view.urls} />}
             <MiniOrb v={voice} onTap={() => setView({ id: "home" })} />
