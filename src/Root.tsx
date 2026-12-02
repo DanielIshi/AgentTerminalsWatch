@@ -14,6 +14,7 @@ import ChatView from "./chat/ChatView";
 import { useCeoFeed, useSpracheClient } from "./chat/useCeoFeed";
 import { istDaniel } from "./chat/verlauf";
 import { Vorleser } from "./chat/vorleser";
+import { dienstVerfuegbar, ReadAloud, readHintergrund, writeHintergrund } from "./chat/hintergrund";
 import { describeAudio, playAudioB64 } from "./voice/playback";
 import "./voice/voice.css";
 import "./Root.css";
@@ -98,6 +99,25 @@ export default function Root() {
     ttsAudio.current?.pause();
     ttsAudio.current?.dispatchEvent(new Event("ended"));
   }, [vorleser]);
+  const [hintergrund, setHintergrund] = useState(readHintergrund);
+  const hintergrundRef = useRef(hintergrund);
+  hintergrundRef.current = hintergrund;
+  // Android-Vordergrunddienst (MediaSession + Benachrichtigung): nur in der App, nur bei Vorlesen UND Hintergrund AN.
+  useEffect(() => {
+    writeHintergrund(hintergrund);
+    if (!dienstVerfuegbar()) return;
+    if (hintergrund && vorlesen) void ReadAloud.start({ text: "Antworten werden vorgelesen" }).catch((e) => setVorleseFehler(`Hintergrunddienst: ${e?.message ?? e}`));
+    else void ReadAloud.stop().catch(() => undefined);
+  }, [hintergrund, vorlesen]);
+  // Tasten der Benachrichtigung: Pause = laufendes Vorlesen abbrechen, Stopp = Vorlesen ganz aus.
+  useEffect(() => {
+    if (!dienstVerfuegbar()) return;
+    const h = ReadAloud.addListener("action", (e) => {
+      if (e.action === "stop") setVorlesen(false);
+      else stopReading();
+    });
+    return () => void h.then((x) => x.remove());
+  }, [stopReading]);
   const [playingText, setPlayingText] = useState("");
   // Knopf an einer Nachricht: genau diese vorlesen; laeuft sie schon, stoppt derselbe Knopf.
   const playText = useCallback(
@@ -155,7 +175,7 @@ export default function Root() {
   // App im Hintergrund: nichts mehr vorlesen (kein Mikrofon-/Audio-Konflikt mit Telegram).
   useEffect(() => {
     const onVis = () => {
-      if (!document.hidden) return;
+      if (!document.hidden || hintergrundRef.current) return; // Hintergrund-Vorlesen AN: weiterlesen
       vorleser.clear();
       ttsAudio.current?.pause();
       ttsAudio.current?.dispatchEvent(new Event("ended"));
@@ -223,7 +243,7 @@ export default function Root() {
           <section className="ov" aria-label={view.id === "url" ? view.title : view.id}>
             {view.id === "agents" && <div className="ov-body ov-dark"><App /></div>}
             {view.id === "gespraech" && <div className="ov-body"><ChatView client={client} feed={feed} agent={voice.agent} onAntwort={(t) => vorleser.enqueue(t)} onPlay={playText} playingText={playingText} /></div>}
-            {view.id === "info" && <Info ota={ota} vorlesen={vorlesen} vorleseFehler={vorleseFehler} audioInfo={audioInfo} />}
+            {view.id === "info" && <Info hintergrund={hintergrund} onHintergrund={setHintergrund} ota={ota} vorlesen={vorlesen} vorleseFehler={vorleseFehler} audioInfo={audioInfo} />}
             {view.id === "url" && <UrlView title={view.title} urls={view.urls} />}
             <MiniOrb v={voice} onTap={() => setView({ id: "home" })} />
           </section>
@@ -271,7 +291,7 @@ function MiniOrb({ v, onTap }: { v: VoiceState; onTap: () => void }) {
   );
 }
 
-function Info({ ota, vorlesen, vorleseFehler, audioInfo }: { ota: ReturnType<typeof useOta>; vorlesen: boolean; vorleseFehler: string; audioInfo: string }) {
+function Info({ ota, vorlesen, vorleseFehler, audioInfo, hintergrund, onHintergrund }: { ota: ReturnType<typeof useOta>; vorlesen: boolean; vorleseFehler: string; audioInfo: string; hintergrund: boolean; onHintergrund: (an: boolean) => void }) {
   return (
     <div className="ov-body ov-text">
       <h2>Info</h2>
@@ -279,6 +299,12 @@ function Info({ ota, vorlesen, vorleseFehler, audioInfo }: { ota: ReturnType<typ
         <dt>Commit</dt><dd data-testid="commit">{APP_COMMIT}</dd>
         <dt>Gebaut</dt><dd>{APP_BUILT || "—"}</dd>
         <dt>Vorlesen</dt><dd>{vorlesen ? "an" : "aus"}{vorleseFehler ? ` (letzter Fehler: ${vorleseFehler})` : ""}</dd>
+        <dt>Im Hintergrund vorlesen</dt>
+        <dd>
+          <label>
+            <input type="checkbox" checked={hintergrund} onChange={(e) => onHintergrund(e.target.checked)} aria-label="Im Hintergrund vorlesen" /> {hintergrund ? "an" : "aus"}
+          </label>
+        </dd>
         <dt>Audio</dt><dd>{audioInfo || "—"}</dd>
         <dt>Hülle</dt><dd>{ota.native ? "App (Live-Update aktiv)" : "Browser"}</dd>
         {ota.native && <><dt>Live-Update</dt><dd>{ota.last || "—"}{ota.pending ? ` (geladen: ${ota.pending})` : ""}</dd></>}

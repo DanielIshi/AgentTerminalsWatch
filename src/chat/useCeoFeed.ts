@@ -9,6 +9,7 @@ import { Preferences } from "@capacitor/preferences";
 import { createSpracheClient, type SpracheConfig } from "../voice/api";
 import { loadSettings } from "../voice/settings";
 import { APP_COMMIT } from "../buildInfo";
+import { readHintergrund } from "./hintergrund";
 import { mergeVerlauf, sollVorlesen, parseVerlauf, toMs, VerlaufPoller, type Eintrag, type PollStatus } from "./verlauf";
 
 export interface ChatClient {
@@ -115,9 +116,10 @@ export function useCeoFeed(client: Pick<ChatClient, "verlauf"> | null, onCeo?: (
       onStatus: setStatus,
       intervalMs: 2500,
     });
-    const onVis = () => (document.hidden ? p.stop() : p.start());
+    // Hintergrund-Vorlesen AN: der Abruf laeuft auch bei versteckter App weiter (Vordergrunddienst haelt den Prozess).
+    const onVis = () => (document.hidden && !readHintergrund() ? p.stop() : p.start());
     document.addEventListener("visibilitychange", onVis);
-    if (!document.hidden) p.start();
+    if (!document.hidden || readHintergrund()) p.start();
     return () => {
       document.removeEventListener("visibilitychange", onVis);
       p.stop();

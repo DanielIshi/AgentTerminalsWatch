@@ -1,0 +1,23 @@
+{
+  "_hinweis": "EINE Menue-Definition fuer Android-App und Browser (GH#4952). Kacheln (Startbildschirme) und Menueleiste lesen beide diese Datei; der Build legt sie ausserdem als dist/menu.json ab, damit das Dashboard dieselbe Liste nutzen kann. kind: view = Ansicht in der App, url = Seite, eingebettet; basis verweist auf basen, fassade auf src/config/fassade.json. kachel: Startbildschirm; leiste: Menueleiste unten.",
+  "basen": {
+    "dashboard": "https://dashboard.agentic-movers.com/",
+    "video": "https://video.agentic-movers.com/"
+  },
+  "eintraege": [
+    { "id": "dienste", "label": "Dienste", "glyph": "⌬", "kind": "url", "fassade": "dienste", "kachel": true },
+    { "id": "devops", "label": "DevOps", "glyph": "◈", "kind": "url", "fassade": "devops", "ampel": true, "kachel": true },
+    { "id": "agenten", "label": "Agenten", "glyph": "◉", "kind": "view", "view": "agents", "kachel": true, "leiste": true },
+    { "id": "gespraech", "label": "Chat", "glyph": "❝", "kind": "view", "view": "gespraech", "kachel": true, "leiste": true },
+    { "id": "dashboard", "label": "Dashboard", "glyph": "▦", "kind": "url", "basis": "dashboard", "kachel": true },
+    { "id": "video", "label": "Videos", "glyph": "▶", "kind": "url", "basis": "video", "kachel": true },
+    { "id": "ict", "label": "ICT", "glyph": "⚒", "kind": "url", "basis": "dashboard", "pfad": "ict-dashboard/", "kachel": true },
+    { "id": "social", "label": "Social", "glyph": "✦", "kind": "url", "basis": "dashboard", "pfad": "social-dashboard/", "kachel": true },
+    { "id": "budget", "label": "Budget", "glyph": "€", "kind": "url", "basis": "dashboard", "pfad": "budget-dashboard/", "kachel": true },
+    { "id": "yt", "label": "YT-Intel", "glyph": "◐", "kind": "url", "basis": "dashboard", "pfad": "yt-intelligence/", "kachel": true },
+    { "id": "cockpit", "label": "Cockpit", "glyph": "⌖", "kind": "url", "basis": "dashboard", "pfad": "cockpit/", "kachel": true },
+    { "id": "agentchat", "label": "Agent-Chat", "glyph": "✉", "kind": "url", "basis": "dashboard", "pfad": "agent-chat/", "kachel": true },
+    { "id": "einstellungen", "label": "Optionen", "navLabel": "Einstellungen", "navId": "settings", "glyph": "⚙", "kind": "view", "view": "settings", "kachel": true, "leiste": true },
+    { "id": "info", "label": "Info", "glyph": "ⓘ", "kind": "view", "view": "info", "kachel": true, "leiste": true }
+  ]
+}

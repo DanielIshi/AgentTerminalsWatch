@@ -145,7 +145,8 @@ describe("useCeoFeed", () => {
     expect(onCeo).toHaveBeenCalledTimes(1);
   });
 
-  it("Hintergrund stoppt das Abfragen, Rueckkehr holt Verpasstes nach und meldet es", async () => {
+  it("Hintergrund (Schalter AUS) stoppt das Abfragen, Rueckkehr holt Verpasstes nach und meldet es", async () => {
+    localStorage.setItem("atw.hintergrund", "0");
     const verlauf = vi.fn(async (seit?: unknown) =>
       seit === undefined ? [row("2026-11-29T00:00:00Z", "ceo", "alt")] : [row("2026-11-29T00:05:00Z", "ceo", "verpasst")],
     );
@@ -162,5 +163,37 @@ describe("useCeoFeed", () => {
     await tick(0);
     expect(onCeo).toHaveBeenCalledTimes(1);
     expect(onCeo.mock.calls[0][0].text).toBe("verpasst");
+    localStorage.clear();
+  });
+});
+
+describe("useCeoFeed im Hintergrund", () => {
+  const hide = (h: boolean) => {
+    Object.defineProperty(document, "hidden", { value: h, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  };
+  it("Hintergrund-Vorlesen AN (Standard): der Abruf laeuft bei versteckter App weiter und meldet Neues", async () => {
+    localStorage.clear();
+    let n = 0;
+    const verlauf = vi.fn(async () => (++n === 1 ? [] : [row("2026-11-29T00:05:00Z", "ceo", "im hintergrund")]));
+    const onCeo = vi.fn();
+    mount(verlauf, onCeo);
+    await tick(0);
+    hide(true);
+    await tick(2500);
+    expect(onCeo.mock.calls.map((c) => c[0].text)).toEqual(["im hintergrund"]);
+    hide(false);
+  });
+  it("Hintergrund-Vorlesen AUS: der Abruf ruht bei versteckter App", async () => {
+    localStorage.setItem("atw.hintergrund", "0");
+    const verlauf = vi.fn(async () => []);
+    mount(verlauf, vi.fn());
+    await tick(0);
+    hide(true);
+    const n = verlauf.mock.calls.length;
+    await tick(10_000);
+    expect(verlauf.mock.calls.length).toBe(n);
+    hide(false);
+    localStorage.clear();
   });
 });

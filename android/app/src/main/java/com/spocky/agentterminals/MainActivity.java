@@ -11,6 +11,7 @@ public class MainActivity extends BridgeActivity {
         // Eigene Plugins muessen VOR super.onCreate registriert werden.
         registerPlugin(LiveSttPlugin.class);
         registerPlugin(AudioOutPlugin.class);
+        registerPlugin(ReadAloudPlugin.class);
         super.onCreate(savedInstanceState);
         // Die Lautstaerketasten steuern die Medienlautstaerke (Sprachausgabe), nicht den Anrufkanal.
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
