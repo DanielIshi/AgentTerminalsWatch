@@ -182,7 +182,10 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     });
     liveRef.current = s;
     void s.begin().then((ok) => {
-      if (!ok && liveRef.current === s) liveRef.current = null;
+      if (!ok && liveRef.current === s) {
+        liveRef.current = null;
+        setLiveHint("Erkennung auf dem Gerät nicht verfügbar, nutze Server");
+      }
     });
   };
   const stopLive = async (): Promise<LiveResult | null> => {

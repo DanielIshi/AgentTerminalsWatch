@@ -62,7 +62,7 @@ public class LiveSttPlugin extends Plugin {
 
     private void begin(PluginCall call) {
         final String language = call.getString("language", "de-DE");
-        final boolean offline = call.getBoolean("preferOffline", true);
+        final boolean offline = call.getBoolean("preferOffline", false);
         getActivity().runOnUiThread(() -> {
             try {
                 release();
