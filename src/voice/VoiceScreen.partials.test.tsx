@@ -28,7 +28,7 @@ it("zeigt zwei und drei erkannte Woerter waehrend der Aufnahme sofort, ohne Agen
   render(<VoiceScreen />);
   const orb = await screen.findByRole("button", { name: "orb" });
   await act(async () => { fireEvent.pointerDown(orb, { pointerId: 1 }); });
-  expect(f.start).toHaveBeenCalledWith({ language: "de-DE", preferOffline: true });
+  expect(f.start).toHaveBeenCalledWith({ language: "de-DE", preferOffline: false });
   await act(async () => { f.listeners.partial({ text: "Hallo Daniel", ms: 350 }); });
   expect(screen.getByTestId("partial").textContent).toBe("Hallo Daniel");
   expect(screen.getByTestId("phase").textContent).toBe("recording");

@@ -58,7 +58,7 @@ export class LiveSession {
           this.finish_({ text: d.text || this.text, endMs: d.ms ?? null, ok: false, error: d.message || "Fehler", fw: d.firstWordMs }),
         ),
       );
-      await this.plugin.start({ language: "de-DE", preferOffline: true });
+      await this.plugin.start({ language: "de-DE", preferOffline: false });
       return true;
     } catch {
       await this.cleanup();
