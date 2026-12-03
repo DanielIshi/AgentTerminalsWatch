@@ -1,0 +1,7 @@
+{
+  "agents": [
+    { "id": "ICT", "label": "ICT" },
+    { "id": "CEO", "label": "CEO" },
+    { "id": "ASSISTENT", "label": "Sprach-Assistent" }
+  ]
+}

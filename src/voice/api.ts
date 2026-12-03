@@ -5,6 +5,7 @@
  */
 import { readSse } from "./sse";
 import { VERLAUF_MAX } from "../chat/verlauf";
+import registry from "./agents.json";
 
 export class SpracheError extends Error {
   constructor(message: string, public status?: number) {
@@ -42,11 +43,32 @@ export interface SpracheAntwort {
   agent?: string;
 }
 
-export const AGENTEN = [
-  { id: "ICT", label: "ICT" },
-  { id: "CEO", label: "CEO" },
-  { id: "ASSISTENT", label: "Sprach-Assistent" },
-] as const;
+export interface AgentEintrag {
+  id: string;
+  label: string;
+}
+
+/** Prueft die Registry-Datei (agents.json); ein kaputter Eintrag scheitert laut, es gibt keine stille Leerliste. */
+function parseRegistry(raw: unknown): readonly AgentEintrag[] {
+  const liste = (raw as { agents?: unknown } | null)?.agents;
+  if (!Array.isArray(liste) || liste.length === 0) {
+    throw new Error("Agent-Registry: agents.json enthaelt keine Agentenliste");
+  }
+  const ids = new Set<string>();
+  return liste.map((e, i) => {
+    const id = (e as { id?: unknown })?.id;
+    const label = (e as { label?: unknown })?.label;
+    if (typeof id !== "string" || !id.trim() || typeof label !== "string" || !label.trim()) {
+      throw new Error(`Agent-Registry: Eintrag ${i} braucht nichtleere Felder id und label`);
+    }
+    if (ids.has(id)) throw new Error(`Agent-Registry: id ${id} doppelt`);
+    ids.add(id);
+    return { id, label };
+  });
+}
+
+/** Agentenliste aus der Registry-Datei; neuer Agent = neuer Eintrag in agents.json, keine Code-Aenderung. */
+export const AGENTEN: readonly AgentEintrag[] = parseRegistry(registry);
 
 export function normalizeBaseUrl(raw: string): string {
   const url = raw.trim().replace(/\/+$/, "");
