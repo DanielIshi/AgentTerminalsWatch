@@ -31,7 +31,7 @@ describe("LiveSession", () => {
     const seen: string[] = [];
     const s = new LiveSession(plugin, { onPartial: (t) => seen.push(t) });
     expect(await s.begin()).toBe(true);
-    expect(plugin.start).toHaveBeenCalledWith({ language: "de-DE", preferOffline: true });
+    expect(plugin.start).toHaveBeenCalledWith({ language: "de-DE", preferOffline: false });
     plugin.emit("partial", { text: "hallo", ms: 410, firstWordMs: 410 });
     plugin.emit("partial", { text: "hallo welt", ms: 700, firstWordMs: 410 });
     expect(seen).toEqual(["hallo", "hallo welt"]);
