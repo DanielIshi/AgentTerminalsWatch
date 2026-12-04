@@ -20,6 +20,7 @@ import type { OrbState } from "../home/Orb";
 import { defaultBaseUrl, loadSettings, saveSettings, type VoiceMode, type VoiceSettings } from "./settings";
 import { createVad, DEFAULT_VAD } from "./vad";
 import { beimTippen } from "./tippen";
+import { starteServerTeiltext } from "./serverTeiltext";
 import Home from "../home/Home";
 import type { Tile } from "../home/tiles";
 
@@ -104,6 +105,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   const recMs = useRef(0);
   const recPeak = useRef(0);
   const liveTextRef = useRef("");
+  const teilStopRef = useRef<(() => void) | null>(null);
   const extSpeakRef = useRef(false);
   extSpeakRef.current = externalSpeaking;
   const liveRef = useRef<LiveSession | null>(null);
@@ -182,6 +184,19 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
       },
     });
     liveRef.current = s;
+    // Daniel 04.12.: Text schon waehrend des Sprechens -- Server-Erkennung alle 1,5 s auf den
+    // bisherigen Ton. Geraete-Teiltext (falls vorhanden) hat Vorrang, solange er laenger ist.
+    teilStopRef.current?.();
+    const mic = micSession.current;
+    teilStopRef.current = mic
+      ? starteServerTeiltext(mic, client, (t) => {
+          if (t.length >= liveTextRef.current.length) {
+            liveTextRef.current = t;
+            setLiveText(t);
+            setLiveHint("");
+          }
+        })
+      : null;
     void s.begin().then((ok) => {
       if (!ok && liveRef.current === s) {
         liveRef.current = null;
@@ -190,11 +205,15 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     });
   };
   const stopLive = async (): Promise<LiveResult | null> => {
+    teilStopRef.current?.();
+    teilStopRef.current = null;
     const s = liveRef.current;
     liveRef.current = null;
     return s ? s.finish() : null;
   };
   const abortLive = async () => {
+    teilStopRef.current?.();
+    teilStopRef.current = null;
     const s = liveRef.current;
     liveRef.current = null;
     if (s) await s.abort();

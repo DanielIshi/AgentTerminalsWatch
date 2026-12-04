@@ -17,6 +17,8 @@ export interface Mic {
   stop(): Promise<Blob>;
   /** Verwirft die Aufnahme ohne Ergebnis und GIBT DAS MIKROFON FREI. */
   cancel(): void;
+  /** Bisher aufgenommener Ton waehrend einer laufenden Aufnahme (fuer Teiltext), sonst null. */
+  snapshot(): Blob | null;
   /** Aktueller RMS-Pegel 0..1. */
   level(): number;
   /** Gibt Mikrofon und AudioContext frei. */
@@ -89,6 +91,10 @@ export async function openMic(): Promise<Mic> {
       }
       chunks = [];
       release();
+    },
+    snapshot() {
+      if (!rec || rec.state === "inactive" || chunks.length === 0) return null;
+      return new Blob(chunks, { type: rec.mimeType || mimeType || "audio/webm" });
     },
     level() {
       if (ctx.state === "suspended") void ctx.resume();
