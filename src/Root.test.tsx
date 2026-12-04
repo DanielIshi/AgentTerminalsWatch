@@ -23,7 +23,7 @@ afterEach(() => {
 describe("Root", () => {
   it("Ansichtswechsel haengt den Voice-Bildschirm NICHT aus (laufendes Gespraech bleibt)", async () => {
     render(<Root />);
-    const orb = await screen.findByRole("button", { name: /Freihand an/ });
+    const orb = await screen.findByRole("button", { name: /Halten: sprechen/ });
     fireEvent.click(within(screen.getByRole("navigation")).getByRole("button", { name: "Agenten" }));
     await waitFor(() => expect(screen.getByTestId("agents-view")).toBeTruthy());
     // dasselbe DOM-Element, nur ausgeblendet
@@ -37,7 +37,7 @@ describe("Root", () => {
 
   it("zeigt den Commit im Footer und in der Info", async () => {
     render(<Root />);
-    await screen.findByRole("button", { name: /Freihand an/ });
+    await screen.findByRole("button", { name: /Halten: sprechen/ });
     expect(screen.getByText(/build dev/)).toBeTruthy();
     fireEvent.click(within(screen.getByRole("navigation")).getByRole("button", { name: "Info" }));
     expect((await screen.findByTestId("commit")).textContent).toBe("dev");
@@ -45,7 +45,7 @@ describe("Root", () => {
 
   it("Kachel Dienste oeffnet die Fassade", async () => {
     render(<Root />);
-    await screen.findByRole("button", { name: /Freihand an/ });
+    await screen.findByRole("button", { name: /Halten: sprechen/ });
     fireEvent.click(screen.getByRole("button", { name: "Dienste" }));
     const frame = (await screen.findByTitle("Dienste")) as HTMLIFrameElement;
     expect(frame.src).toBe("http://100.110.77.80:8940/"); // jsdom laeuft auf http: Tailscale-Adresse hat Vorrang

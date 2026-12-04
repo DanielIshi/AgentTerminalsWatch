@@ -21,6 +21,12 @@ export interface HomeProps {
   orbLevel: number;
   /** false: kein echter Wiedergabepegel verfuegbar (synthetische Bewegung). */
   orbLevelReal?: boolean;
+  /** Mikrofon-Modi-Leiste (Umschalter, "Mikro aus", Zuhoer-Zeile), unter der Kopfzeile. */
+  micSlot?: React.ReactNode;
+  /** Ersetzt den Text der Kopfzeilen-Anzeige (z.B. "Mikro aus", "hört auf Hey Jarvis"). */
+  listenLabel?: string;
+  /** Kopfzeilen-Anzeige gruen, obwohl die Entitaet nicht im Zustand "hoert" ist (Wachwort lauscht). */
+  listenOn?: boolean;
   /** Hinweis in Rot/Grau, z.B. "Mikrofon empfängt nichts". */
   micHint?: string;
   /** Hinweis zur Geraete-Erkennung (z.B. "nutze Server"). */
@@ -166,14 +172,15 @@ export default function Home(p: HomeProps) {
             ))}
           </select>
         </span>
-        <span className="home-listen" data-state={p.uiState} data-testid="listen-state">
+        <span className="home-listen" data-state={p.uiState} data-on={p.listenOn ? "1" : undefined} data-testid="listen-state">
           <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
             <path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0M12 17v4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-            {!listening && <path d="M4 4l16 16" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />}
+            {!listening && !p.listenOn && <path d="M4 4l16 16" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />}
           </svg>
-          {stateName}
+          {p.listenLabel ?? stateName}
         </span>
       </header>
+      {p.micSlot}
 
       <div className="home-ceo" data-empty={shownReply ? undefined : "1"} tabIndex={shownReply ? 0 : undefined} onKeyDown={onRotKey(rotReply)} aria-label="Agent-Antworten (Pfeiltasten oben/unten zum Durchblättern)">
         <div className="home-rot">
@@ -231,7 +238,7 @@ export default function Home(p: HomeProps) {
             onContextMenu={(e) => e.preventDefault()}
             {...p.orbHandlers}
           />
-          {!listening && (
+          {!listening && !p.listenOn && (
             <div className="orb-off" aria-hidden="true" data-testid="orb-off">
               <svg viewBox="0 0 24 24">
                 <path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0M12 17v4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />

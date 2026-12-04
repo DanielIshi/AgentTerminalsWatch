@@ -54,6 +54,7 @@ afterEach(() => {
 const creds = () => {
   localStorage.setItem("CapacitorStorage.voice.user", "u");
   localStorage.setItem("CapacitorStorage.voice.password", "p");
+  localStorage.setItem("CapacitorStorage.voice.micMode", "freihand"); // diese Tests pruefen den Modus FREIHAND (Standard ist seit 04.12. manuell)
 };
 const state = () => screen.getByTestId("listen-state").textContent;
 

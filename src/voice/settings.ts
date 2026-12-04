@@ -31,6 +31,10 @@ export function defaultBaseUrl(): string {
 
 export type VoiceMode = "hold" | "hands-free";
 
+/** Mikrofon-Modus (Daniel 04.12.): manuell = Tipp startet/beendet, wachwort = "Hey Jarvis" startet, freihand = Dauergespraech. */
+export type MicMode = "manuell" | "wachwort" | "freihand";
+export const MIC_MODES: readonly MicMode[] = ["manuell", "wachwort", "freihand"];
+
 export interface VoiceSettings {
   baseUrl: string;
   user: string;
@@ -39,6 +43,10 @@ export interface VoiceSettings {
   mode: VoiceMode;
   /** Beim Start automatisch zuhoeren (Freihand). Vorgabe an; nur hier dauerhaft abschaltbar. */
   autoListen: boolean;
+  /** Gewaehlter Mikrofon-Modus; Standard manuell. */
+  micMode: MicMode;
+  /** "Mikro aus": in jedem Modus hoert nichts zu, bis es wieder eingeschaltet wird. */
+  micAus: boolean;
 }
 
 export interface KeyValueStore {
@@ -53,6 +61,8 @@ const K = {
   agent: "voice.agent",
   mode: "voice.mode",
   autoListen: "voice.autoListen",
+  micMode: "voice.micMode",
+  micAus: "voice.micAus",
 } as const;
 
 export async function loadSettings(store: KeyValueStore): Promise<VoiceSettings> {
@@ -60,6 +70,7 @@ export async function loadSettings(store: KeyValueStore): Promise<VoiceSettings>
   const agent = await read(K.agent);
   const mode = await read(K.mode);
   const savedBase = await read(K.baseUrl);
+  const micMode = await read(K.micMode);
   // Nur die ehemals ausgelieferte Vorgabe migrieren, individuelle Server erhalten.
   const legacy = LEGACY_BASE_URLS.has(savedBase?.trim().replace(/\/+$/, "") ?? "");
   const baseUrl = legacy || !savedBase ? defaultBaseUrl() : savedBase;
@@ -71,6 +82,8 @@ export async function loadSettings(store: KeyValueStore): Promise<VoiceSettings>
     agent: AGENTEN.some((a) => a.id === agent) ? (agent as string) : "CEO",
     mode: mode === "hands-free" ? "hands-free" : "hold",
     autoListen: (await read(K.autoListen)) !== "0",
+    micMode: MIC_MODES.find((m) => m === micMode) ?? "manuell",
+    micAus: (await read(K.micAus)) === "1",
   };
 }
 
@@ -81,4 +94,6 @@ export async function saveSettings(store: KeyValueStore, s: VoiceSettings): Prom
   await store.set({ key: K.agent, value: s.agent });
   await store.set({ key: K.mode, value: s.mode });
   await store.set({ key: K.autoListen, value: s.autoListen ? "1" : "0" });
+  await store.set({ key: K.micMode, value: s.micMode });
+  await store.set({ key: K.micAus, value: s.micAus ? "1" : "0" });
 }

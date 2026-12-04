@@ -9,7 +9,7 @@ import { APP_COMMIT } from "../buildInfo";
 import { KeepAwake } from "@capacitor-community/keep-awake";
 import "./voice.css";
 import { AGENTEN, createSpracheClient, normalizeBaseUrl, type SpracheConfig } from "./api";
-import { base64ToBlob, openMic } from "./recorder";
+import { base64ToBlob, openMic, type Mic } from "./recorder";
 import { App as CapApp } from "@capacitor/app";
 import { MicSession, watchAppActivity } from "./micLifecycle";
 import { LiveSession, LiveStt, type LiveResult } from "./liveStt";
@@ -17,9 +17,13 @@ import { formatLatenz, runTurn, type Quelle } from "./turn";
 import { describeAudio, playAudioB64 } from "./playback";
 import { AudioQueue } from "./audioQueue";
 import type { OrbState } from "../home/Orb";
-import { defaultBaseUrl, loadSettings, saveSettings, type VoiceMode, type VoiceSettings } from "./settings";
+import { defaultBaseUrl, loadSettings, saveSettings, type MicMode, type VoiceMode, type VoiceSettings } from "./settings";
 import { createVad, DEFAULT_VAD } from "./vad";
 import { beimTippen } from "./tippen";
+import { wachwortSoll } from "./micMode";
+import { MicModeBar } from "./MicModeBar";
+import { createBrowserWakeController } from "./wakeword/browser";
+import type { WakeController, WakeState } from "./wakeword/controller";
 import { starteServerTeiltext } from "./serverTeiltext";
 
 // Android-SpeechRecognizer neben MediaRecorder nimmt der Aufnahme das Mikrofon (Daniel 04.12.).
@@ -40,7 +44,7 @@ const PHASE_TEXT: Record<Phase, string> = {
   playing: "Antwort läuft",
 };
 
-const EMPTY: VoiceSettings = { baseUrl: defaultBaseUrl(), user: "", password: "", agent: "CEO", mode: "hold", autoListen: true };
+const EMPTY: VoiceSettings = { baseUrl: defaultBaseUrl(), user: "", password: "", agent: "CEO", mode: "hold", autoListen: true, micMode: "manuell", micAus: false };
 
 export interface VoiceState {
   phase: Phase;
@@ -94,6 +98,8 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   const [outLevel, setOutLevel] = useState(0);
   const [micHint, setMicHint] = useState("");
   const [liveHint, setLiveHint] = useState("");
+  const [appAktiv, setAppAktiv] = useState(true); // false im Hintergrund: dort laeuft kein Mikrofon
+  const [wakeState, setWakeState] = useState<WakeState>("aus");
 
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
@@ -103,7 +109,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   const autoStarted = useRef(false);
   const queueRef = useRef<AudioQueue | null>(null);
   const turnRef = useRef(0); // laufender Gespraechszug; Abbrechen macht seine Ergebnisse ungueltig
-  const pressCtx = useRef<"normal" | "speaking" | "thinking">("normal");
+  const pressCtx = useRef<"normal" | "speaking" | "thinking" | "stoptap">("normal");
   const quietMs = useRef(0);
   const recMs = useRef(0);
   const recPeak = useRef(0);
@@ -118,6 +124,9 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   const pressing = useRef(false); // Finger liegt auf der Entitaet
   const pressWasFreihand = useRef(false);
   const freihandRef = useRef(false);
+  const tapRecording = useRef(false); // Aufnahme per Tipp/Wachwort gestartet: der naechste Tipp sendet
+  const wakeRef = useRef<WakeController | null>(null);
+  const wakeAktion = useRef<() => void>(() => {});
   const phaseRef = useRef<Phase>("idle");
   phaseRef.current = phase;
 
@@ -381,25 +390,52 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
       const mic = await ensureMic();
       // Finger schon wieder oben (Tipp): nicht mehr aufnehmen, Mikrofon sofort frei.
       if (!pressing.current) {
-        if (!freihandRef.current) micSession.release(); // Freihand nutzt dieses Mikrofon schon
+        // Manuell/Wachwort: der Tipp ist der Start einer Aufnahme, orbUp -> tapStart kuemmert sich darum.
+        if (settingsRef.current.micMode === "freihand" && !freihandRef.current) micSession.release(); // Freihand nutzt dieses Mikrofon schon
         return;
       }
-      mic.start();
-      holdStart.current = Date.now();
-      setPhase("recording");
-      startLive();
-      stopTimer();
-      timerRef.current = window.setInterval(() => {
-        const lvl = mic.level();
-        setLevel(lvl);
-        watchLevel(lvl);
-      }, FRAME_MS);
+      beginRecording(mic);
+    } catch (e) {
+      setError(String((e as Error).message ?? e));
+    }
+  };
+
+  /** Startet die Aufnahme (Halten, Tipp, Wachwort): derselbe Weg, genau einmal. */
+  const beginRecording = (mic: Mic) => {
+    if (phaseRef.current === "recording") return;
+    mic.start();
+    holdStart.current = Date.now();
+    phaseRef.current = "recording";
+    setPhase("recording");
+    startLive();
+    stopTimer();
+    timerRef.current = window.setInterval(() => {
+      const lvl = mic.level();
+      setLevel(lvl);
+      watchLevel(lvl);
+    }, FRAME_MS);
+  };
+
+  /** Tipp im Modus Manuell/Wachwort (und Wachwort-Treffer): Aufnahme starten, der naechste Tipp sendet. */
+  const tapStart = async () => {
+    if (settingsRef.current.micAus) return;
+    setError("");
+    audioRef.current?.pause();
+    try {
+      const mic = await ensureMic();
+      if (settingsRef.current.micAus) {
+        micSession.release(); // waehrend des Oeffnens ausgeschaltet
+        return;
+      }
+      beginRecording(mic);
+      tapRecording.current = true;
     } catch (e) {
       setError(String((e as Error).message ?? e));
     }
   };
 
   const holdUp = async () => {
+    tapRecording.current = false;
     if (phaseRef.current !== "recording") return;
     stopTimer();
     setLevel(0);
@@ -468,6 +504,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     setLiveText("");
   };
   const ensureListening = async () => {
+    if (settingsRef.current.micMode !== "freihand" || settingsRef.current.micAus) return; // nur Freihand hoert nach dem Tipp wieder zu
     freihandRef.current = true;
     setFreihandAktiv(true);
     setError("");
@@ -493,7 +530,16 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
 
   // --- Die Entitaet: Tipp schaltet Freihand an/aus, langes Druecken (>= 350 ms) ist Halten-zum-Sprechen ---
   const orbDown = async (ev: React.PointerEvent) => {
+    if (settingsRef.current.micAus) {
+      setInfo("Mikro ist aus, oben auf „Mikro an“ tippen");
+      return;
+    }
     pressing.current = true;
+    // Manuell/Wachwort: laeuft eine per Tipp oder Wachwort gestartete Aufnahme, sendet dieser Tipp sie (holdStart bleibt der Start).
+    if (tapRecording.current && phaseRef.current === "recording") {
+      pressCtx.current = "stoptap";
+      return;
+    }
     holdStart.current = Date.now();
     // Ein Tipp wirkt IMMER sofort sichtbar: waehrend SPRICHT stoppt er die Wiedergabe, waehrend DENKT bricht er ab;
     // danach hoert die App wieder zu (in orbUp).
@@ -518,6 +564,13 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     const wasPressing = pressing.current;
     pressing.current = false;
     if (!wasPressing) return;
+    if (pressCtx.current === "stoptap") {
+      pressCtx.current = "normal";
+      if (Date.now() - holdStart.current < MIN_HOLD_MS) return; // Prellen/Doppeltipp direkt nach dem Start: Aufnahme laeuft weiter
+      haptic();
+      await holdUp(); // sendet die Aufnahme und gibt das Mikrofon frei
+      return;
+    }
     if (pressCtx.current !== "normal") {
       pressCtx.current = "normal";
       await ensureListening();
@@ -530,6 +583,18 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
       return;
     }
     const kurz = Date.now() - holdStart.current < MIN_HOLD_MS;
+    if (settingsRef.current.micMode !== "freihand") {
+      // MANUELL und WACHWORT: Tipp startet die Aufnahme (Orb ist immer Handbedienung), der naechste Tipp sendet sie.
+      setInfo("");
+      haptic();
+      if (phaseRef.current === "recording") {
+        if (!kurz) return void (await holdUp()); // gehalten: Loslassen sendet
+        tapRecording.current = true; // Tipp: Aufnahme laeuft weiter
+        return;
+      }
+      if (phaseRef.current === "idle") await tapStart();
+      return;
+    }
     if (phaseRef.current === "recording") {
       if (!kurz) return void (await holdUp());
       // Tipp: die Kurzaufnahme verwerfen (Mikrofon frei), dann Freihand an
@@ -587,6 +652,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   // Einstellungen dauerhaft abgeschaltet ist. Nur in der App (im Browser braucht das Mikrofon eine Geste).
   useEffect(() => {
     if (autoStarted.current || !loaded || showSettings) return;
+    if (settings.micMode !== "freihand" || settings.micAus) return; // nur im Modus Freihand hoert die App von selbst zu
     if (!settings.autoListen || !settings.user || !settings.password) return;
     if (!Capacitor.isNativePlatform()) return;
     autoStarted.current = true;
@@ -618,6 +684,8 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   // sonst blockiert die App es dort. Freihand wird beim Zurueckkehren nur fortgesetzt, wenn es an war.
   const lifecycle = useRef({ pause: () => {}, resume: () => {} });
   lifecycle.current.pause = () => {
+    setAppAktiv(false); // Wachwort-Strom stoppt (Effekt), Mikrofon frei fuer andere Apps
+    tapRecording.current = false;
     suspendedFreihand.current = false;
     wasFreihand.current = freihandRef.current;
     freihandRef.current = false; // die Freihand-Schleife startet keine neue Runde mehr
@@ -635,6 +703,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     if (phaseRef.current === "recording" || phaseRef.current === "listening") setPhase("idle");
   };
   lifecycle.current.resume = () => {
+    setAppAktiv(true);
     if (!wasFreihand.current) return;
     wasFreihand.current = false;
     freihandRef.current = true;
@@ -659,6 +728,89 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     setSettings(next);
     void saveSettings(Preferences, next);
   };
+
+  // --- Mikrofon-Modi (Daniel 04.12.): Manuell | Wachwort | Freihand, dazu "Mikro aus" ---
+  /** Beendet eine per Tipp/Wachwort gestartete Aufnahme ohne Senden und gibt das Mikrofon frei. */
+  const verwirfAufnahme = () => {
+    tapRecording.current = false;
+    stopTimer();
+    micSession.release();
+    void abortLive();
+    setLevel(0);
+    if (phaseRef.current === "recording" || phaseRef.current === "listening") {
+      phaseRef.current = "idle";
+      setPhase("idle");
+    }
+  };
+  const speicherMikro = (patch: Partial<VoiceSettings>) => {
+    const next = { ...settingsRef.current, ...patch };
+    settingsRef.current = next;
+    setSettings(next);
+    void saveSettings(Preferences, next);
+  };
+  const setMicMode = async (mode: MicMode) => {
+    if (mode === settingsRef.current.micMode) return;
+    if (freihandRef.current) await toggleFreihand(); // Freihand aus (sendet eine laufende Sprache, statt sie zu verwerfen)
+    else if (phaseRef.current === "recording" || phaseRef.current === "listening") verwirfAufnahme();
+    speicherMikro({ micMode: mode });
+    setError("");
+    setInfo("");
+    // Wachwort-Strom startet/stoppt der Effekt unten; Freihand schalten wir hier ein.
+    if (mode === "freihand" && !settingsRef.current.micAus && phaseRef.current === "idle") await toggleFreihand();
+  };
+  const setMicAus = async (aus: boolean) => {
+    speicherMikro({ micAus: aus });
+    if (aus) {
+      // Sofort alles zu: Freihand-Schleife, Wachwort-Strom, laufende Aufnahme, Live-Erkennung. Nichts hoert mehr zu.
+      freihandRef.current = false;
+      setFreihandAktiv(false);
+      suspendedFreihand.current = false;
+      wasFreihand.current = false;
+      wakeRef.current?.stop();
+      verwirfAufnahme();
+      setInfo("");
+    } else if (settingsRef.current.micMode === "freihand" && phaseRef.current === "idle") {
+      await toggleFreihand();
+    }
+  };
+
+  // Wachwort-Strom: laeuft nur im Modus Wachwort, bei eingeschaltetem Mikro, im Vordergrund, wenn sonst nichts am Mikrofon haengt.
+  const [wakeNonce, setWakeNonce] = useState(0);
+  wakeAktion.current = () => {
+    const s = settingsRef.current;
+    if (s.micMode !== "wachwort" || s.micAus || phaseRef.current !== "idle") return;
+    haptic();
+    // Der Strom ist hier schon freigegeben (WakeController.stop vor onWake); erst dann oeffnet der Recorder das Mikrofon.
+    void tapStart().finally(() => {
+      if (phaseRef.current !== "recording") setWakeNonce((n) => n + 1); // Start misslungen: Wachwort wieder aufnehmen
+    });
+  };
+  const wachwortAn = wachwortSoll({
+    mode: settings.micMode,
+    micAus: settings.micAus,
+    loaded,
+    showSettings,
+    appAktiv,
+    suspend: suspendListening,
+    phase,
+    freihandAktiv,
+  });
+  useEffect(() => {
+    if (!wachwortAn) {
+      wakeRef.current?.stop();
+      return;
+    }
+    wakeRef.current ??= createBrowserWakeController(
+      () => wakeAktion.current(),
+      (s, fehler) => {
+        setWakeState(s);
+        if (fehler) setError(`Wachwort: ${fehler}`);
+      },
+    );
+    void wakeRef.current.start();
+    return () => wakeRef.current?.stop(); // Schalter aus / Modus-Wechsel / Aufnahme: Mikrofon sofort frei
+  }, [wachwortAn, wakeNonce]);
+  useEffect(() => () => wakeRef.current?.stop(), []);
 
   const speichern = async () => {
     try {
@@ -721,12 +873,23 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   const uiState: OrbState = spricht ? "spricht" : phase === "sending" ? "denkt" : freihandAktiv || phase !== "idle" ? "hoert" : "aus";
   const orbLevel = spricht ? (externalSpeaking ? externalLevel : outLevel) : level;
   const statusText = { aus: "Hört nicht zu", hoert: phase === "recording" ? "Ich höre dich …" : "Hört zu", denkt: "Denkt nach …", spricht: "Spricht" }[uiState];
+  const manuellOderWachwort = settings.micMode !== "freihand";
   const orbLabel = {
-    aus: "Tippen: Freihand an · Halten: sprechen",
-    hoert: freihandAktiv ? "Tippen: Freihand aus" : "Loslassen zum Senden",
+    aus: settings.micAus ? "Mikro ist aus" : manuellOderWachwort ? "Tippen: aufnehmen · Halten: sprechen" : "Tippen: Freihand an · Halten: sprechen",
+    hoert: freihandAktiv ? "Tippen: Freihand aus" : manuellOderWachwort ? "Tippen: senden" : "Loslassen zum Senden",
     denkt: "Tippen: abbrechen",
     spricht: "Tippen: stoppen",
   }[uiState];
+  const micLage = { mode: settings.micMode, micAus: settings.micAus, wake: wakeState, freihandAktiv, phase };
+  const wachwortLauscht = settings.micMode === "wachwort" && !settings.micAus && wakeState === "lauscht";
+  const listenLabel = settings.micAus ? "Mikro aus" : wachwortLauscht ? "hört auf Hey Jarvis" : undefined;
+  // Orb per Tastatur/Screenreader: wie ein Tipp
+  const orbTipp = async () => {
+    if (settingsRef.current.micAus) return void setInfo("Mikro ist aus, oben auf „Mikro an“ tippen");
+    if (settingsRef.current.micMode === "freihand") return void (await toggleFreihand());
+    if (phaseRef.current === "recording") return void (await holdUp());
+    if (phaseRef.current === "idle") await tapStart();
+  };
 
   return (
     <div className="vs vs-home">
@@ -737,6 +900,9 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
         onAgent={setAgent}
         uiState={uiState}
         orbLevel={orbLevel}
+        micSlot={<MicModeBar lage={micLage} onMode={(m) => void setMicMode(m)} onMicAus={(a) => void setMicAus(a)} />}
+        listenLabel={listenLabel}
+        listenOn={wachwortLauscht}
         micHint={uiState === "hoert" ? micHint : ""}
         liveHint={uiState === "hoert" ? liveHint : ""}
         statusText={statusText}
@@ -747,7 +913,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
           onPointerUp: orbUp,
           onPointerCancel: orbUp,
           onClick: (e) => {
-            if (e.detail === 0) void toggleFreihand(); // Tastatur/Screenreader
+            if (e.detail === 0) void orbTipp(); // Tastatur/Screenreader
           },
         }}
         textIn={textIn}

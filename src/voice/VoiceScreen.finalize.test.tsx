@@ -18,6 +18,7 @@ beforeEach(() => {
   vi.spyOn(Date, "now").mockImplementation(() => now);
   localStorage.setItem("CapacitorStorage.voice.user", "u");
   localStorage.setItem("CapacitorStorage.voice.password", "p");
+  localStorage.setItem("CapacitorStorage.voice.micMode", "freihand"); // diese Tests pruefen den Modus FREIHAND (Standard ist seit 04.12. manuell)
   f.stop.mockImplementation(() => new Promise<Blob>((resolve) => { resolveStop = resolve; }));
   f.runTurn.mockResolvedValue({ latenz: {}, audio_b64: "", audio_mime: "" });
 });

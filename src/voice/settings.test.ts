@@ -52,9 +52,17 @@ describe("settings", () => {
 
   it("speichert und laedt wieder", async () => {
     const store = memoryStore();
-    await saveSettings(store, { baseUrl: "https://a.b:8443", user: "d", password: "p", agent: "ASSISTENT", mode: "hands-free", autoListen: false });
+    await saveSettings(store, { baseUrl: "https://a.b:8443", user: "d", password: "p", agent: "ASSISTENT", mode: "hands-free", autoListen: false, micMode: "wachwort", micAus: true });
     const s = await loadSettings(store);
-    expect(s).toEqual({ baseUrl: "https://a.b:8443", user: "d", password: "p", agent: "ASSISTENT", mode: "hands-free", autoListen: false });
+    expect(s).toEqual({ baseUrl: "https://a.b:8443", user: "d", password: "p", agent: "ASSISTENT", mode: "hands-free", autoListen: false, micMode: "wachwort", micAus: true });
+  });
+
+  it("Mikrofon-Modus: Standard MANUELL, Mikro an; unbekannter Wert wird zu manuell", async () => {
+    const s = await loadSettings(memoryStore());
+    expect(s.micMode).toBe("manuell");
+    expect(s.micAus).toBe(false);
+    expect((await loadSettings(memoryStore({ "voice.micMode": "freihand" }))).micMode).toBe("freihand");
+    expect((await loadSettings(memoryStore({ "voice.micMode": "turbo" }))).micMode).toBe("manuell");
   });
 
   it("verwirft unbekannte Agenten- und Modus-Werte", async () => {
