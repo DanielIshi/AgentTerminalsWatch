@@ -60,7 +60,9 @@ export async function openMic(): Promise<Mic> {
       if (closed) throw new Error("Mikrofon bereits freigegeben");
       if (ctx.state === "suspended") void ctx.resume();
       chunks = [];
-      rec = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+      // Daniel 04.12.: Teiltext-Uploads ueber Mobilnetz dauerten 10-35 s (bis 246 KB); 16 kbit/s Opus
+      // reicht Whisper und verkleinert jeden Upload etwa um den Faktor 3.
+      rec = new MediaRecorder(stream, { ...(mimeType ? { mimeType } : {}), audioBitsPerSecond: 16000 });
       rec.ondataavailable = (e) => e.data.size > 0 && chunks.push(e.data);
       rec.start(250);
     },
