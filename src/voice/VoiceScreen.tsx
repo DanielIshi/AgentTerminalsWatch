@@ -19,6 +19,7 @@ import { AudioQueue } from "./audioQueue";
 import type { OrbState } from "../home/Orb";
 import { defaultBaseUrl, loadSettings, saveSettings, type VoiceMode, type VoiceSettings } from "./settings";
 import { createVad, DEFAULT_VAD } from "./vad";
+import { beimTippen } from "./tippen";
 import Home from "../home/Home";
 import type { Tile } from "../home/tiles";
 
@@ -521,6 +522,23 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
       freihandRef.current = false;
       setFreihandAktiv(false);
       stopTimer();
+      // Daniel 04.12.: Tipp zum Beenden darf eine gesprochene Aufnahme nicht verwerfen (Restaurant,
+      // Stille-Erkennung fand kein Ende). Laeuft eine Aufnahme mit Sprache -> senden.
+      if (beimTippen(phaseRef.current, true) === "senden_dann_freihand_aus" && micSession.current) {
+        const mic = micSession.current;
+        const finalizing = ++turnRef.current;
+        const startedAtMs = Date.now();
+        setLevel(0);
+        phaseRef.current = "sending";
+        setPhase("sending");
+        try {
+          const [blob, live] = await Promise.all([mic.stop(), stopLive()]);
+          if (turnRef.current === finalizing) void senden(blob, live, startedAtMs);
+        } catch (e) {
+          if (turnRef.current === finalizing) setError(String((e as Error)?.message ?? e));
+        }
+        return;
+      }
       micSession.current?.cancel();
       void abortLive();
       audioRef.current?.pause();
