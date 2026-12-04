@@ -10,17 +10,23 @@ import { WakeController, type WakeMicSource } from "./controller";
 
 const asset = (p: string) => new URL(p, document.baseURI).href;
 
+// Runtime (wasm) und Modelle liegen versioniert ausserhalb des OTA-Bundles (vite.config.ts, wakeAssets):
+// <ATW_ASSET_BASE>/<hash>/. Der AudioWorklet (712 Byte) bleibt im Bundle: addModule laedt same-origin.
+declare const __WAKE_ASSET_BASE__: string;
+const extern = (n: string) => __WAKE_ASSET_BASE__ + n;
+
 let pipelineLoad: Promise<WakePipeline> | null = null;
 
 /** Laedt Runtime und Modelle einmal; ein Fehlschlag wird NICHT gemerkt (naechster Start versucht es neu). */
 export function loadWakePipeline(): Promise<WakePipeline> {
   pipelineLoad ??= (async () => {
     const ort = (await import("onnxruntime-web/wasm")) as unknown as OrtLike & { env: { wasm: Record<string, unknown> } };
-    // "onnxruntime-web/wasm" ist beim Bauen die gebuendelte Variante: Vite legt die wasm-Datei als statisches Asset
-    // unter assets/ ab und der Lader findet sie ueber import.meta.url (kein CDN, keine wasmPaths-Angabe noetig).
+    // Vite loest "onnxruntime-web/wasm" ueber die Bedingung onnxruntime-web-use-extern-wasm auf: das Bundle enthaelt
+    // keine wasm, der Lader holt .wasm und .mjs unter wasmPaths (eigener Host mit CORS, kein Drittanbieter-CDN).
+    ort.env.wasm.wasmPaths = __WAKE_ASSET_BASE__;
     ort.env.wasm.numThreads = 1; // kein SharedArrayBuffer/Cross-Origin-Isolation noetig
     const get = async (n: string) => {
-      const r = await fetch(asset(`wakeword/${n}`));
+      const r = await fetch(extern(n));
       if (!r.ok) throw new Error(`Wachwort-Modell ${n}: HTTP ${r.status}`);
       return new Uint8Array(await r.arrayBuffer());
     };

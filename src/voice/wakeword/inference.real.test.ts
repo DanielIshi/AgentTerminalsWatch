@@ -1,6 +1,6 @@
 // @vitest-environment node
 /**
- * ECHTER Inferenz-Test: die drei ONNX-Modelle aus public/wakeword laufen in onnxruntime-node
+ * ECHTER Inferenz-Test: die drei ONNX-Modelle aus extern/wakeword laufen in onnxruntime-node
  * gegen Sprach-WAVs, die der echte TTS-Dienst erzeugt hat (16 kHz mono, tests/fixtures/wakeword).
  * Kein Mock. Referenzwerte (Upstream-Python, Stand 368c037, dieselben Dateien) stehen je Fall daneben.
  */
@@ -13,7 +13,7 @@ import { WakePipeline } from "./pipeline";
 import { WAKE_THRESHOLD } from "./trigger";
 
 const root = join(__dirname, "..", "..", "..");
-const model = (n: string) => new Uint8Array(readFileSync(join(root, "public", "wakeword", n)));
+const model = (n: string) => new Uint8Array(readFileSync(join(root, "extern", "wakeword", n)));
 const wav = (n: string): Float32Array => {
   const b = readFileSync(join(root, "tests", "fixtures", "wakeword", n));
   expect(b.toString("ascii", 0, 4)).toBe("RIFF");

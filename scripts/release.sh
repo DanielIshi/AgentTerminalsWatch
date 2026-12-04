@@ -21,6 +21,7 @@ cd "$(dirname "$0")/.."
 WEB_ROOT="${ATW_WEB_ROOT:-/var/www/agentic-movers/apps/atw}"
 OTA_ROOT="${ATW_OTA_ROOT:-/var/www/agentic-movers/apps/atw-live}"
 OTA_BASE="${ATW_OTA_BASE:-https://apps.agentic-movers.com/atw-live}"
+ASSET_ROOT="${ATW_ASSET_ROOT:-/var/www/agentic-movers/apps/atw-assets/wakeword}"   # versioniert: <hash>/ (Wachwort-wasm + Modelle, nicht im ZIP)
 APK_HOST="${ATW_APK_HOST:-claude@100.110.77.80}"
 APK_DIR="${ATW_APK_DIR:-build/atw-release}"      # relativ zu ~ auf APK_HOST
 APK_OUT="${ATW_APK_OUT:-$PWD/build}"
@@ -48,6 +49,16 @@ if [ "$DO_WEB" = 1 ]; then
   APP_COMMIT="$COMMIT" nice -n 19 npx vite build
   [ "$(python3 -c 'import json;print(json.load(open("dist/version.json"))["commit"])')" = "$COMMIT" ] \
     || { echo "FEHLER: dist/version.json traegt nicht $COMMIT" >&2; exit 1; }
+  # Wachwort-Assets (aus dem Bundle ausgelagert): nur bei neuem Hash hochladen, VOR Web und OTA, damit
+  # kein Geraet ein Bundle holt, dessen Assets noch fehlen. Ein vorhandener Hash-Ordner ist unveraenderlich.
+  WAKE_HASH="$(cat build/wake-assets/current)"
+  if [ -f "$ASSET_ROOT/$WAKE_HASH/ort-wasm-simd-threaded.wasm" ]; then
+    echo "Wachwort-Assets $WAKE_HASH: unveraendert, kein Upload"
+  else
+    mkdir -p "$ASSET_ROOT/$WAKE_HASH"
+    rsync -a "build/wake-assets/$WAKE_HASH/" "$ASSET_ROOT/$WAKE_HASH/"
+    echo "Wachwort-Assets $WAKE_HASH: hochgeladen nach $ASSET_ROOT"
+  fi
   # Reihenfolge: ZIP und Manifest (make_ota) erst, wenn das Web-Verzeichnis steht.
   mkdir -p "$WEB_ROOT"
   rsync -a --delete dist/ "$WEB_ROOT/"
