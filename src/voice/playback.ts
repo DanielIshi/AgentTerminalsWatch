@@ -79,6 +79,11 @@ function meterElement(el: HTMLAudioElement, onLevel: (v: number) => void): () =>
   }
 }
 
+// Genau EIN Audio zur Zeit, app-weit (Daniel 04.12.: "mehrere Audios gleichzeitig ... dann muss der eine gestoppt
+// und der andere gestartet werden"). Vorlesen (Root) und Sprachantwort (VoiceScreen) haben eigene refs; ohne diese
+// gemeinsame Stelle liefen beide parallel, und ein ueberschriebener ref liess das alte Element weiterspielen.
+let laufend: { el: HTMLAudioElement; beenden: () => void } | null = null;
+
 export async function playAudioB64(b64: string, mime: string, o: PlayOptions = {}): Promise<void> {
   const plugin = o.plugin ?? AudioOut;
   try {
@@ -92,6 +97,7 @@ export async function playAudioB64(b64: string, mime: string, o: PlayOptions = {
     if (/Medienlautst/.test(String((e as Error)?.message))) throw e;
   }
   await new Promise<void>((resolve, reject) => {
+    laufend?.beenden(); // das bisherige Audio stoppt, sein Aufrufer laeuft normal weiter (resolve)
     const url = URL.createObjectURL(base64ToBlob(b64, mime || "audio/mpeg"));
     const el = new Audio(url);
     if (o.ref) o.ref.current = el;
@@ -105,6 +111,15 @@ export async function playAudioB64(b64: string, mime: string, o: PlayOptions = {
       if (safety) clearTimeout(safety);
       URL.revokeObjectURL(url);
       if (o.ref && o.ref.current === el) o.ref.current = null;
+      if (laufend?.el === el) laufend = null;
+    };
+    laufend = {
+      el,
+      beenden: () => {
+        done();
+        el.pause();
+        resolve();
+      },
     };
     el.onended = () => {
       done();

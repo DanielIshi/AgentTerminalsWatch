@@ -164,4 +164,21 @@ describe("describeAudio", () => {
       "Medien 7/15 · Modus 3→0 · war stumm · Lautsprecher",
     );
   });
+
+  it("nie zwei Audios gleichzeitig: ein neues Abspielen stoppt das laufende, auch ueber verschiedene refs (Daniel 04.12.)", async () => {
+    const plugin = okPlugin();
+    const a = playAudioB64(B64, "audio/mpeg", { plugin, ref: { current: null } });
+    await vi.advanceTimersByTimeAsync(0);
+    const erstes = FakeAudio.last;
+    erstes.currentTime = 0.5;
+    const b = playAudioB64(B64, "audio/mpeg", { plugin, ref: { current: null } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(erstes.paused).toBe(true);
+    await expect(a).resolves.toBeUndefined();
+    expect(FakeAudio.last).not.toBe(erstes);
+    expect(FakeAudio.last.paused).toBe(false);
+    FakeAudio.last.currentTime = 0.5;
+    FakeAudio.last.onended!();
+    await expect(b).resolves.toBeUndefined();
+  });
 });
