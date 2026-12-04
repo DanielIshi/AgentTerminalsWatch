@@ -24,15 +24,13 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); localStorage.clear(); vi.clearAllMocks(); });
 
-it("zeigt zwei und drei erkannte Woerter waehrend der Aufnahme sofort, ohne Agent-Auftrag", async () => {
+// Daniel 04.12.2026: Android-SpeechRecognizer neben MediaRecorder nahm der Aufnahme das Mikrofon
+// (von 35 s kam nur der erste Satz an). Live-Text kommt jetzt vom Server (serverTeiltext.test.ts).
+it("startet waehrend der Aufnahme KEINE Geraete-Erkennung (Mikrofon-Konflikt), kein Agent-Auftrag", async () => {
   render(<VoiceScreen />);
   const orb = await screen.findByRole("button", { name: "orb" });
   await act(async () => { fireEvent.pointerDown(orb, { pointerId: 1 }); });
-  expect(f.start).toHaveBeenCalledWith({ language: "de-DE", preferOffline: false });
-  await act(async () => { f.listeners.partial({ text: "Hallo Daniel", ms: 350 }); });
-  expect(screen.getByTestId("partial").textContent).toBe("Hallo Daniel");
   expect(screen.getByTestId("phase").textContent).toBe("recording");
-  await act(async () => { f.listeners.partial({ text: "Hallo Daniel hier", ms: 550 }); });
-  expect(screen.getByTestId("partial").textContent).toBe("Hallo Daniel hier");
+  expect(f.start).not.toHaveBeenCalled();
   expect(f.runTurn).not.toHaveBeenCalled();
 });

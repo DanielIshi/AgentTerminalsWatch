@@ -21,6 +21,9 @@ import { defaultBaseUrl, loadSettings, saveSettings, type VoiceMode, type VoiceS
 import { createVad, DEFAULT_VAD } from "./vad";
 import { beimTippen } from "./tippen";
 import { starteServerTeiltext } from "./serverTeiltext";
+
+// Android-SpeechRecognizer neben MediaRecorder nimmt der Aufnahme das Mikrofon (Daniel 04.12.).
+export const GERAETE_ERKENNUNG_PARALLEL = false;
 import Home from "../home/Home";
 import type { Tile } from "../home/tiles";
 
@@ -197,6 +200,14 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
           }
         })
       : null;
+    // Daniel 04.12.: Von 35 s Sprache kam nur der erste Satz an. Teiltexte belegen es: Die Aufnahme
+    // wuchs (100 -> 246 KB), der erkannte Text nicht -- nach dem Start der Android-Erkennung
+    // (SpeechRecognizer) bekam die eigentliche Aufnahme Stille, beide wollen das Mikrofon.
+    // Seit serverTeiltext liefert der Server den Live-Text; die Geraete-Erkennung bleibt aus.
+    if (!GERAETE_ERKENNUNG_PARALLEL) {
+      liveRef.current = null;
+      return;
+    }
     void s.begin().then((ok) => {
       if (!ok && liveRef.current === s) {
         liveRef.current = null;
