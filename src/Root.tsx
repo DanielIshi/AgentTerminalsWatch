@@ -308,6 +308,7 @@ function Info({ ota, vorlesen, vorleseFehler, audioInfo, hintergrund, onHintergr
         <dt>Audio</dt><dd>{audioInfo || "—"}</dd>
         <dt>Hülle</dt><dd>{ota.native ? "App (Live-Update aktiv)" : "Browser"}</dd>
         {ota.native && <><dt>Live-Update</dt><dd>{ota.last || "—"}{ota.pending ? ` (geladen: ${ota.pending})` : ""}</dd></>}
+        <dt>Version</dt><dd>{ota.laufend}{ota.pending ? ` → ${ota.pending} bereit` : ""} <button type="button" onClick={() => void ota.jetzt()}>Jetzt aktualisieren</button></dd>
       </dl>
     </div>
   );

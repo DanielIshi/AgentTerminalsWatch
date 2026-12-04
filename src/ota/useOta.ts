@@ -42,10 +42,15 @@ export interface OtaStatus {
   native: boolean;
   last: string;
   pending: string;
+  /** Laufende Version (Commit), fuer die Anzeige (Daniel 04.12.: "keines der Updates eingespielt?"). */
+  laufend: string;
+  /** Knopf "Jetzt aktualisieren": sofort pruefen und einspielen, auch waehrend eines Gespraechs. */
+  jetzt: () => Promise<void>;
 }
 
 export function useOta(isBusy: () => boolean): OtaStatus {
-  const [status, setStatus] = useState<OtaStatus>({ native: false, last: "", pending: "" });
+  const [status, setStatus] = useState<Omit<OtaStatus, "laufend" | "jetzt">>({ native: false, last: "", pending: "" });
+  const jetztRef = useRef<() => Promise<void>>(async () => window.location.reload());
   const busyRef = useRef(isBusy);
   busyRef.current = isBusy;
 
@@ -83,6 +88,7 @@ export function useOta(isBusy: () => boolean): OtaStatus {
       };
       document.addEventListener("visibilitychange", onVis);
       void checkWeb();
+      jetztRef.current = async () => window.location.reload();
       // Auch wartende Updates erneut bestaetigen: der Server kann inzwischen
       // zurueckgerollt oder offline sein. Ein Abruf zur Zeit verhindert Rennen.
       const iv = window.setInterval(() => void checkWeb(), otaConfig.intervalMs);
@@ -115,6 +121,10 @@ export function useOta(isBusy: () => boolean): OtaStatus {
     const sub = CapacitorUpdater.addListener("updateFailed", (e) => ctl.onUpdateFailed(e.bundle.version));
     document.addEventListener("visibilitychange", onVis);
     void tick();
+    jetztRef.current = async () => {
+      await ctl.check();
+      if (!(await ctl.activateIfAllowed({ backgrounded: true }))) window.location.reload();
+    };
     const iv = window.setInterval(() => void tick(), otaConfig.intervalMs);
     return () => {
       alive = false;
@@ -124,5 +134,5 @@ export function useOta(isBusy: () => boolean): OtaStatus {
     };
   }, []);
 
-  return status;
+  return { ...status, laufend: APP_COMMIT, jetzt: () => jetztRef.current() };
 }
