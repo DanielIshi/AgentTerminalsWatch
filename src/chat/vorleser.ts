@@ -30,6 +30,34 @@ export function splitForTts(text: string): string[] {
   return out;
 }
 
+const SATZ_MIN_ZEICHEN = 25; // wie SPRACHE _tts_saetze: Bruchstuecke haengen am Nachbarn
+
+/**
+ * Satzweise Stuecke fuers Vorlesen (Daniel 04.12.: "5 bis 10 Sekunden" bis zum Ton). /api/tts erzeugt den
+ * ganzen Text auf einmal; satzweise klingt der erste Satz nach EINER Satz-Erzeugung (~2,5 s).
+ * Teilt nur an . ! ? … gefolgt von Leerraum und Grossbuchstabe -> "7.3.1" und "0.24 Uhr" bleiben ganz.
+ */
+export function saetzeFuerTts(text: string): string[] {
+  const t = text.replace(/\s+/g, " ").trim();
+  if (!t) return [];
+  const teile: string[] = [];
+  let rest = "";
+  for (const roh of t.split(/(?<=[.!?…])\s+(?=[A-ZÄÖÜ"„(])/)) {
+    const s = rest ? `${rest} ${roh}` : roh;
+    if (s.length < SATZ_MIN_ZEICHEN) {
+      rest = s;
+      continue;
+    }
+    teile.push(s);
+    rest = "";
+  }
+  if (rest) {
+    if (teile.length) teile[teile.length - 1] += ` ${rest}`;
+    else teile.push(rest);
+  }
+  return teile.flatMap(splitForTts);
+}
+
 const norm = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
 
 export interface TtsAudio {
@@ -113,12 +141,7 @@ export class Vorleser {
     this.o.onSpeaking?.(true);
     this.manualActive = true;
     try {
-      for (const part of splitForTts(t)) {
-        if (this.gen !== g) break;
-        const audio = await this.o.tts(part);
-        if (this.gen !== g) break;
-        await this.o.play(audio);
-      }
+      await this.sprich(t, g, () => true);
     } catch (e) {
       this.lastError = String((e as Error)?.message ?? e);
     } finally {
@@ -127,6 +150,29 @@ export class Vorleser {
         this.o.onCurrent?.(null);
         this.o.onSpeaking?.(false);
       }
+    }
+  }
+
+  /**
+   * Spielt den Text satzweise: Satz i+1 und i+2 werden schon angefordert, waehrend Satz i klingt
+   * (Server erzeugt Saetze parallel). Abbruch ueber gen (Stopp/Ersatz) oder weiter()=false.
+   */
+  private async sprich(text: string, g: number, weiter: () => boolean): Promise<void> {
+    const teile = saetzeFuerTts(text);
+    const geholt: Promise<TtsAudio>[] = [];
+    const hol = (i: number) => {
+      if (i >= teile.length || geholt[i]) return;
+      geholt[i] = this.o.tts(teile[i]);
+      geholt[i].catch(() => undefined); // nicht abgeholter Vorabruf darf nicht unbehandelt scheitern
+    };
+    hol(0);
+    hol(1);
+    for (let i = 0; i < teile.length; i++) {
+      if (!weiter() || this.gen !== g) break;
+      const audio = await geholt[i];
+      if (this.gen !== g) break;
+      hol(i + 2);
+      await this.o.play(audio);
     }
   }
 
@@ -170,12 +216,7 @@ export class Vorleser {
       const g = this.gen;
       this.o.onCurrent?.(text);
       try {
-        for (const part of splitForTts(text)) {
-          if (!this.o.enabled() || this.gen !== g) break;
-          const audio = await this.o.tts(part);
-          if (this.gen !== g) break;
-          await this.o.play(audio);
-        }
+        await this.sprich(text, g, () => this.o.enabled());
       } catch (e) {
         this.lastError = String((e as Error)?.message ?? e);
       } finally {

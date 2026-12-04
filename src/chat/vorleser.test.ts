@@ -165,7 +165,9 @@ describe("Vorleser.speakNow (haendliches Abspielen)", () => {
     const lang = Array.from({ length: 60 }, (_, i) => `Das ist Satz Nummer ${i} mit etwas Text.`).join(" ");
     s.play.mockImplementationOnce(async () => void s.v.clear());
     await s.v.speakNow(lang);
-    expect(s.tts).toHaveBeenCalledTimes(1);
+    expect(s.play).toHaveBeenCalledTimes(1);
+    // satzweise mit Vorabruf (04.12.): hoechstens laufender + 2 vorab geholte, danach nichts mehr
+    expect(s.tts.mock.calls.length).toBeLessThanOrEqual(3);
   });
   it("ein neues speakNow ersetzt das laufende (kein Ueberlappen)", async () => {
     const s = setup();
