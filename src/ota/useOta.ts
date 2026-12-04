@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { Capacitor } from "@capacitor/core";
 import { CapacitorUpdater } from "@capgo/capacitor-updater";
 import otaConfig from "../config/ota.json";
-import { APP_BUILT, APP_COMMIT } from "../buildInfo";
+import { APP_BUILT, APP_COMMIT, laufzeit } from "../buildInfo";
 import { OtaController, type Blocklist, type UpdaterPlugin } from "./updater";
 
 const BLOCK_KEY = "atw.ota.blocked";
@@ -36,6 +36,14 @@ async function fetchManifest(): Promise<unknown> {
   const r = await fetch(`${otaConfig.manifest}?t=${Date.now()}`, { cache: "no-store" });
   if (!r.ok) throw new Error(`version.json HTTP ${r.status}`);
   return r.json();
+}
+
+/** Zustandstext fuer ?ota=: Ergebnis von check(), plus pending-Commit, bei "error" die ersten 60 Zeichen der Ursache. */
+export function otaZustand(r: string, pending?: string, lastError?: string): string {
+  let z = r;
+  if (pending) z += `:${pending}`;
+  if (r === "error" && lastError) z += `:${lastError.slice(0, 60)}`;
+  return z;
 }
 
 export interface OtaStatus {
@@ -72,9 +80,11 @@ export function useOta(isBusy: () => boolean): OtaStatus {
           if (!alive) return;
           const remote = typeof data?.commit === "string" ? data.commit.trim() : "";
           if (!remote || remote === APP_COMMIT) {
+            laufzeit.ota = "web-current";
             setStatus({ native: false, last: "current", pending: "" });
             return;
           }
+          laufzeit.ota = "web-update-ready";
           setStatus({ native: false, last: "update-ready", pending: remote });
           if (!busyRef.current()) window.location.reload();
         } catch {
@@ -111,6 +121,7 @@ export function useOta(isBusy: () => boolean): OtaStatus {
     let alive = true;
     const tick = async () => {
       const r = await ctl.check();
+      laufzeit.ota = otaZustand(r, ctl.pending?.commit, ctl.lastError);
       if (alive) setStatus({ native: true, last: r === "error" ? `Fehler: ${ctl.lastError}` : r, pending: ctl.pending?.commit ?? "" });
       await ctl.activateIfAllowed({ backgrounded: document.hidden });
     };

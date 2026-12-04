@@ -14,9 +14,11 @@ vi.mock("@capgo/capacitor-updater", () => ({
 vi.mock("../buildInfo", () => ({
   APP_COMMIT: "abc1234",
   APP_BUILT: "2026-11-29T18:00:00Z",
+  laufzeit: { ota: "" },
 }));
 
 import { useOta } from "./useOta";
+import { laufzeit } from "../buildInfo";
 
 function Harness({ busy }: { busy: () => boolean }) {
   const s = useOta(busy);
@@ -87,6 +89,7 @@ describe("useOta (Web-Auto-Reload)", () => {
     const { getByTestId } = render(<Harness busy={() => true} />);
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
     expect(getByTestId("ota").textContent).toBe("update-ready|def5678");
+    expect(laufzeit.ota).toBe("web-update-ready");
 
     // Sichtbarkeit loest zweiten checkWeb aus -> gleicher Commit setzt pending zurueck
     Object.defineProperty(document, "hidden", { configurable: true, value: false });
@@ -96,6 +99,7 @@ describe("useOta (Web-Auto-Reload)", () => {
       await Promise.resolve();
     });
     expect(getByTestId("ota").textContent).toBe("current|");
+    expect(laufzeit.ota).toBe("web-current");
   });
   it("prueft wartende Updates erneut und laedt nach einem Rollback nicht neu", async () => {
     let busy = true;

@@ -6,6 +6,7 @@
 import { readSse } from "./sse";
 import { VERLAUF_MAX } from "../chat/verlauf";
 import registry from "./agents.json";
+import { laufzeit } from "../buildInfo";
 
 export class SpracheError extends Error {
   constructor(message: string, public status?: number) {
@@ -95,7 +96,13 @@ export function createSpracheClient(
    *  wuerde ALLE Anfragen im Preflight scheitern lassen. */
   opts: { build?: string } = {},
 ) {
-  const tag = (url: string) => (opts.build ? `${url}${url.includes("?") ? "&" : "?"}b=${encodeURIComponent(opts.build)}` : url);
+  /** Zweiter Parameter ota=<zustand> (aus useOta via laufzeit.ota), nur wenn bekannt; ebenfalls kein Header. */
+  const tag = (url: string) => {
+    const teile: string[] = [];
+    if (opts.build) teile.push(`b=${encodeURIComponent(opts.build)}`);
+    if (laufzeit.ota) teile.push(`ota=${encodeURIComponent(laufzeit.ota)}`);
+    return teile.length ? `${url}${url.includes("?") ? "&" : "?"}${teile.join("&")}` : url;
+  };
   let token: string | null = null;
 
   async function login(): Promise<string> {

@@ -2,6 +2,9 @@
   "agents": [
     { "id": "ICT", "label": "ICT" },
     { "id": "CEO", "label": "CEO" },
-    { "id": "ASSISTENT", "label": "Sprach-Assistent" }
+    { "id": "ASSISTENT", "label": "Sprach-Assistent" },
+    { "id": "VIDEO", "label": "Video" },
+    { "id": "HAUSPLANER", "label": "Hausplaner" },
+    { "id": "AIRBNB", "label": "Airbnb" }
   ]
 }

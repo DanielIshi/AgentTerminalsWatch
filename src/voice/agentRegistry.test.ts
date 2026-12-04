@@ -4,6 +4,9 @@ const BISHER = [
   { id: "ICT", label: "ICT" },
   { id: "CEO", label: "CEO" },
   { id: "ASSISTENT", label: "Sprach-Assistent" },
+  { id: "VIDEO", label: "Video" },
+  { id: "HAUSPLANER", label: "Hausplaner" },
+  { id: "AIRBNB", label: "Airbnb" },
 ];
 
 afterEach(() => {
@@ -23,8 +26,8 @@ describe("ATW#5 Agent-Registry", () => {
       default: { agents: [...BISHER, { id: "NEU", label: "Neuer Agent" }] },
     }));
     const { AGENTEN } = await import("./api");
-    expect(AGENTEN.map((a) => a.id)).toEqual(["ICT", "CEO", "ASSISTENT", "NEU"]);
-    expect(AGENTEN[3].label).toBe("Neuer Agent");
+    expect(AGENTEN.map((a) => a.id)).toEqual(["ICT", "CEO", "ASSISTENT", "VIDEO", "HAUSPLANER", "AIRBNB", "NEU"]);
+    expect(AGENTEN[6].label).toBe("Neuer Agent");
   });
 
   it("ein neuer Agent ist als gespeicherte Auswahl gueltig", async () => {
