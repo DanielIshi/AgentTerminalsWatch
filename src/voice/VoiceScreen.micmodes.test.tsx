@@ -12,6 +12,7 @@ const h = vi.hoisted(() => ({
   mics: [] as any[],
   wakes: [] as any[],
   events: [] as string[],
+  lastOnState: null as ((s: string, f?: string) => void) | null,
 }));
 
 vi.mock("./recorder", async (orig) => {
@@ -38,6 +39,7 @@ vi.mock("./recorder", async (orig) => {
 });
 vi.mock("./wakeword/browser", () => ({
   createBrowserWakeController: (onWake: (s: number) => void, onState: (s: string, f?: string) => void) => {
+    h.lastOnState = onState;
     const w: any = {
       state: "aus",
       start: vi.fn(async () => {
@@ -167,6 +169,17 @@ describe("Umschalten zwischen den Modi", () => {
   it("gemerkter Modus kommt nach dem Neustart wieder (Wachwort)", async () => {
     await mount("wachwort");
     await waitFor(() => expect(status()).toBe("hört auf Hey Jarvis"));
+  });
+});
+
+describe("Wachwort: Ladezustand", () => {
+  it("zeigt 'Wachwort lädt…' waehrend die Pipeline noch laedt (wakeState 'startet'), damit der Nutzer weiss zu warten", async () => {
+    // Pipeline bleibt im Ladezustand: start() ruft onState("startet") aber loest nicht auf
+    // Dazu: normales mount("wachwort"), dann den State manuell auf "startet" setzen
+    await mount("wachwort");
+    await waitFor(() => expect(status()).toBe("hört auf Hey Jarvis")); // erst sicherstellen, dass lastOnState gesetzt
+    await act(async () => h.lastOnState?.("startet"));
+    expect(status()).toBe("Wachwort startet …");
   });
 });
 
