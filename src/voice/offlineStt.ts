@@ -1,27 +1,29 @@
-import { registerPlugin } from '@capacitor/core';
+/**
+ * Offline-Erkennung auf dem Geraet (sherpa-onnx, Kroko-DE Zipformer, android/.../OfflineSttPlugin.kt):
+ * Deutsch ohne Netz, Woerter erscheinen waehrend des Sprechens. Das Plugin spricht dieselbe
+ * Schnittstelle wie LiveStt (start/stop/cancel + Ereignisse partial/final/error), darum
+ * laeuft es ueber dieselbe LiveSession und liefert dasselbe LiveResult wie der Online-Weg.
+ * Im Browser oder in einer APK ohne Modell/JNI: available() false, nichts bricht.
+ */
+import { registerPlugin } from "@capacitor/core";
+import { LiveSession, type LiveSttPlugin } from "./liveStt";
 
-interface OfflineSttPlugin {
-  available(): Promise<{ available: boolean }>;
-  startListening(): Promise<{ transcript: string; final: boolean; stopped?: boolean }>;
-  stopListening(): Promise<void>;
-}
+export type OfflineSttPlugin = LiveSttPlugin;
 
-const OfflineStt = registerPlugin<OfflineSttPlugin>('OfflineStt');
+export const OfflineStt = registerPlugin<OfflineSttPlugin>("OfflineStt");
 
-export async function offlineSttAvailable(): Promise<boolean> {
+export async function offlineSttAvailable(plugin: OfflineSttPlugin = OfflineStt): Promise<boolean> {
   try {
-    const { available } = await OfflineStt.available();
-    return available;
+    return !!(await plugin.available())?.available;
   } catch {
     return false;
   }
 }
 
-export async function offlineSttStart(
-  onResult: (transcript: string, isFinal: boolean) => void
-): Promise<() => void> {
-  OfflineStt.startListening().then(({ transcript, final }) => {
-    if (transcript) onResult(transcript, final);
-  });
-  return () => OfflineStt.stopListening();
+/** Nach stop() ist das Endergebnis schnell da (Rest-Dekodierung); die Frist faengt nur einen Haenger ab. */
+export function createOfflineSession(
+  onPartial: (text: string) => void,
+  plugin: OfflineSttPlugin = OfflineStt,
+): LiveSession {
+  return new LiveSession(plugin, { onPartial, finalTimeoutMs: 5000 });
 }

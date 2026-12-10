@@ -1,6 +1,7 @@
 package com.spocky.agentterminals
 
 import android.Manifest
+import android.content.pm.ApplicationInfo
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
@@ -12,12 +13,21 @@ import com.getcapacitor.annotation.CapacitorPlugin
 import com.getcapacitor.annotation.Permission
 import com.getcapacitor.annotation.PermissionCallback
 import com.k2fsa.sherpa.onnx.*
+import java.io.File
+import java.io.RandomAccessFile
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Offline-STT via sherpa-onnx (Kroko-DE Zipformer).
- * Erkennt Deutsch ohne Netzwerkzugriff.
- * Modell liegt unter assets/de_zipformer/.
+ * Offline-STT via sherpa-onnx (Kroko-DE Zipformer), Deutsch ohne Netz, Modell unter assets/de_zipformer/.
+ *
+ * Streaming: Nach jedem Audio-Block liefert der Erkenner den bisherigen Text. Aenderungen gehen als
+ * Ereignis "partial" {text} an die Oberflaeche (Woerter erscheinen waehrend des Sprechens); Satzenden
+ * (Endpoint) werden angehaengt, damit ein langer Text nicht beim ersten Satz stehenbleibt.
+ * stop() beendet die Aufnahme und liefert genau ein "final" {text} mit dem ganzen Text; cancel()
+ * verwirft ohne Ergebnis. Fehler: Ereignis "error" {message}.
+ *
+ * Nur Debug-Build: Liegt <filesDir>/debug_stt.wav (16 kHz, mono, 16 Bit PCM), wird sie statt des
+ * Mikrofons in Echtzeit eingespeist (Emulator-Test ohne Host-Audio).
  */
 @CapacitorPlugin(
     name = "OfflineStt",
@@ -26,7 +36,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 class OfflineSttPlugin : Plugin() {
 
     private var recognizer: OnlineRecognizer? = null
+    private var loadError: String? = null
     private val recording = AtomicBoolean(false)
+    private val cancelled = AtomicBoolean(false)
     private var recordThread: Thread? = null
 
     override fun load() {
@@ -37,18 +49,19 @@ class OfflineSttPlugin : Plugin() {
                     transducer = OnlineTransducerModelConfig(
                         encoder = "de_zipformer/encoder.onnx",
                         decoder = "de_zipformer/decoder.onnx",
-                        joiner  = "de_zipformer/joiner.onnx"
+                        joiner = "de_zipformer/joiner.onnx"
                     ),
-                    tokens    = "de_zipformer/tokens.txt",
+                    tokens = "de_zipformer/tokens.txt",
                     numThreads = 2,
-                    provider  = "cpu"
+                    provider = "cpu"
                 ),
                 enableEndpoint = true,
                 decodingMethod = "greedy_search"
             )
             recognizer = OnlineRecognizer(assetManager = context.assets, config = config)
-        } catch (e: Exception) {
-            // Model load failure — plugin available() returns false
+        } catch (t: Throwable) {
+            // UnsatisfiedLinkError (JNI nicht ladbar) ist ein Error, keine Exception: nicht verschlucken.
+            loadError = "${t.javaClass.simpleName}: ${t.message}"
         }
     }
 
@@ -56,102 +69,135 @@ class OfflineSttPlugin : Plugin() {
     fun available(call: PluginCall) {
         val r = JSObject()
         r.put("available", recognizer != null)
+        loadError?.let { r.put("error", it) }
         call.resolve(r)
     }
 
     @PluginMethod
-    fun startListening(call: PluginCall) {
-        if (recognizer == null) { call.reject("STT not ready"); return }
+    fun start(call: PluginCall) {
+        if (recognizer == null) { call.reject("STT not ready: ${loadError ?: "model missing"}"); return }
         if (recording.get()) { call.reject("already recording"); return }
-
-        if (getPermissionState("microphone") != com.getcapacitor.PermissionState.GRANTED) {
+        if (debugWav() == null && getPermissionState("microphone") != com.getcapacitor.PermissionState.GRANTED) {
             requestPermissionForAlias("microphone", call, "onMicPermission")
             return
         }
-        doStartListening(call)
+        doStart(call)
     }
 
     @PermissionCallback
     private fun onMicPermission(call: PluginCall) {
-        if (getPermissionState("microphone") == com.getcapacitor.PermissionState.GRANTED) {
-            doStartListening(call)
-        } else {
-            call.reject("microphone permission denied")
+        if (getPermissionState("microphone") == com.getcapacitor.PermissionState.GRANTED) doStart(call)
+        else call.reject("microphone permission denied")
+    }
+
+    private fun debugWav(): File? {
+        val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        if (!debuggable) return null
+        return File(context.filesDir, "debug_stt.wav").takeIf { it.isFile }
+    }
+
+    private fun emit(event: String, text: String) {
+        val o = JSObject()
+        o.put("text", text)
+        notifyListeners(event, o)
+    }
+
+    private fun emitError(message: String) {
+        val o = JSObject()
+        o.put("message", message)
+        notifyListeners("error", o)
+    }
+
+    /** Liefert Audio-Bloecke (Float, 16 kHz) an [sink], bis recording false wird oder die Quelle endet. */
+    private fun pump(sink: (FloatArray) -> Unit) {
+        val wav = debugWav()
+        if (wav != null) {
+            RandomAccessFile(wav, "r").use { f ->
+                f.seek(44) // einfacher PCM-Header
+                val block = ByteArray(3200) // 100 ms
+                while (recording.get()) {
+                    val n = f.read(block)
+                    if (n <= 0) break
+                    val s = FloatArray(n / 2) { i ->
+                        ((block[2 * i].toInt() and 0xff) or (block[2 * i + 1].toInt() shl 8)).toShort() / 32768f
+                    }
+                    sink(s)
+                    Thread.sleep(100)
+                }
+            }
+            return
+        }
+        val bufSize = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            .coerceAtLeast(4096)
+        val ar = AudioRecord(MediaRecorder.AudioSource.MIC, 16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufSize)
+        if (ar.state != AudioRecord.STATE_INITIALIZED) {
+            ar.release()
+            throw IllegalStateException("AudioRecord nicht initialisiert")
+        }
+        ar.startRecording()
+        try {
+            val buf = ShortArray(bufSize / 2)
+            while (recording.get()) {
+                val n = ar.read(buf, 0, buf.size)
+                if (n <= 0) continue
+                sink(FloatArray(n) { buf[it] / 32768f })
+            }
+        } finally {
+            ar.stop()
+            ar.release()
         }
     }
 
-    private fun doStartListening(call: PluginCall) {
+    private fun doStart(call: PluginCall) {
         val rec = recognizer ?: run { call.reject("STT not ready"); return }
-        val stream = rec.createStream()
-
-        val sampleRate = 16000
-        val bufSize = AudioRecord.getMinBufferSize(
-            sampleRate,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT
-        ).coerceAtLeast(4096)
-
-        val audioRecord = try {
-            AudioRecord(
-                MediaRecorder.AudioSource.MIC,
-                sampleRate,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,
-                bufSize
-            )
-        } catch (e: Exception) {
-            call.reject("AudioRecord error: ${e.message}")
-            return
-        }
-
+        cancelled.set(false)
         recording.set(true)
-        call.setKeepAlive(true)
-        audioRecord.startRecording()
-
         recordThread = Thread {
-            val buf = ShortArray(bufSize / 2)
+            val stream = rec.createStream()
+            val committed = StringBuilder()
+            var lastShown = ""
+            fun join(cur: String) = (committed.toString() + (if (committed.isNotEmpty() && cur.isNotEmpty()) " " else "") + cur).trim()
             try {
-                while (recording.get()) {
-                    val n = audioRecord.read(buf, 0, buf.size)
-                    if (n <= 0) continue
-                    val samples = FloatArray(n) { buf[it] / 32768f }
-                    stream.acceptWaveform(samples, sampleRate = sampleRate)
-                    while (rec.isReady(stream)) {
-                        rec.decode(stream)
-                    }
-                    val result = rec.getResult(stream)
-                    if (result.text.isNotEmpty()) {
-                        val r = JSObject()
-                        r.put("transcript", result.text)
-                        r.put("final", false)
-                        call.resolve(r)
+                pump { samples ->
+                    stream.acceptWaveform(samples, sampleRate = 16000)
+                    while (rec.isReady(stream)) rec.decode(stream)
+                    val cur = rec.getResult(stream).text.trim()
+                    val shown = join(cur)
+                    if (shown.isNotEmpty() && shown != lastShown) {
+                        lastShown = shown
+                        emit("partial", shown)
                     }
                     if (rec.isEndpoint(stream)) {
-                        val finalResult = rec.getResult(stream)
+                        if (cur.isNotEmpty()) committed.append(if (committed.isNotEmpty()) " " else "").append(cur)
                         rec.reset(stream)
-                        if (finalResult.text.isNotEmpty()) {
-                            val r = JSObject()
-                            r.put("transcript", finalResult.text)
-                            r.put("final", true)
-                            call.resolve(r)
-                        }
                     }
                 }
+                if (!cancelled.get()) {
+                    stream.inputFinished()
+                    while (rec.isReady(stream)) rec.decode(stream)
+                    val cur = rec.getResult(stream).text.trim()
+                    emit("final", join(cur))
+                }
+            } catch (t: Throwable) {
+                if (!cancelled.get()) emitError("${t.javaClass.simpleName}: ${t.message}")
             } finally {
-                audioRecord.stop()
-                audioRecord.release()
+                recording.set(false)
                 stream.release()
             }
-            val r = JSObject()
-            r.put("transcript", "")
-            r.put("final", true)
-            r.put("stopped", true)
-            call.resolve(r)
         }.also { it.start() }
+        call.resolve()
     }
 
     @PluginMethod
-    fun stopListening(call: PluginCall) {
+    fun stop(call: PluginCall) {
+        recording.set(false)
+        recordThread?.join(4000)
+        call.resolve()
+    }
+
+    @PluginMethod
+    fun cancel(call: PluginCall) {
+        cancelled.set(true)
         recording.set(false)
         recordThread?.join(2000)
         call.resolve()

@@ -13,6 +13,9 @@ import { base64ToBlob, openMic, type Mic } from "./recorder";
 import { App as CapApp } from "@capacitor/app";
 import { MicSession, watchAppActivity } from "./micLifecycle";
 import { LiveSession, LiveStt, type LiveResult } from "./liveStt";
+import { OfflineStt, createOfflineSession, offlineSttAvailable } from "./offlineStt";
+import { istNetzFehler, waehleSttWeg } from "./sttWeg";
+import { TextOutbox, preferencesStore } from "./textOutbox";
 import { formatLatenz, runTurn, type Quelle } from "./turn";
 import { describeAudio, playAudioB64 } from "./playback";
 import { AudioQueue } from "./audioQueue";
@@ -118,6 +121,14 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   const extSpeakRef = useRef(false);
   extSpeakRef.current = externalSpeaking;
   const liveRef = useRef<LiveSession | null>(null);
+  // Offline-Erkennung (sherpa-onnx): gilt ohne Netz oder nach einem Netzfehler; nur Text geht ueber die Leitung.
+  const offlineRef = useRef<LiveSession | null>(null);
+  const offlineBegin = useRef<Promise<boolean>>(Promise.resolve(true));
+  const offlineVerfuegbar = useRef<boolean | null>(null);
+  const netzFehler = useRef(false);
+  const outbox = useRef(new TextOutbox(preferencesStore(Preferences))).current;
+  const flushing = useRef(false);
+  const sendenRef = useRef<(blob: Blob, live: LiveResult | null, t?: number, typed?: boolean, ausOutbox?: boolean) => Promise<void>>(async () => {});
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const timerRef = useRef<number | null>(null);
   const holdStart = useRef(0);
@@ -236,8 +247,81 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     teilStopRef.current = null;
     const s = liveRef.current;
     liveRef.current = null;
+    const o = offlineRef.current;
+    offlineRef.current = null;
+    if (o) await o.abort();
     if (s) await s.abort();
   };
+
+  /** Offline-Erkennung statt Server: kein Netz, oder der letzte Server-Zugriff scheiterte am Netz. */
+  const sttOffline = async (): Promise<boolean> => {
+    const online = typeof navigator === "undefined" || navigator.onLine !== false;
+    if (online && !netzFehler.current) return false;
+    if (offlineVerfuegbar.current === null) offlineVerfuegbar.current = await offlineSttAvailable(OfflineStt);
+    return waehleSttWeg({ online, netzFehler: netzFehler.current, offlineVerfuegbar: offlineVerfuegbar.current }) === "offline";
+  };
+
+  /** Aufnahme ueber die Geraete-Erkennung: Woerter erscheinen sofort, das Mikrofon gehoert dem Plugin (nicht dem WebView). */
+  const beginOfflineRecording = async () => {
+    if (phaseRef.current === "recording") return;
+    holdStart.current = Date.now();
+    phaseRef.current = "recording";
+    setPhase("recording");
+    setLiveText("");
+    liveTextRef.current = "";
+    setLiveHint("");
+    setInfo("Offline-Erkennung auf dem Gerät");
+    const s = createOfflineSession((t) => {
+      liveTextRef.current = t;
+      setLiveText(t);
+    }, OfflineStt);
+    offlineRef.current = s;
+    offlineBegin.current = s.begin();
+    const ok = await offlineBegin.current;
+    if (!ok && offlineRef.current === s) {
+      offlineRef.current = null;
+      phaseRef.current = "idle";
+      setPhase("idle");
+      setInfo("");
+      setError("Offline-Erkennung konnte nicht starten");
+    }
+  };
+
+  const textWartet = async (text: string, vorn = false) => {
+    if (vorn) await outbox.putBack(text);
+    else await outbox.push(text);
+    const n = await outbox.size();
+    setInfo(`${n} Text${n === 1 ? "" : "e"} warte${n === 1 ? "t" : "n"} auf Verbindung`);
+  };
+
+  /** Verbindung da: wartende Texte nacheinander an den Agenten, aeltester zuerst. */
+  const flushOutbox = async () => {
+    if (flushing.current) return;
+    flushing.current = true;
+    try {
+      while (phaseRef.current === "idle" && navigator.onLine !== false && !netzFehler.current) {
+        const t = await outbox.shift();
+        if (t === undefined) break;
+        setInfo("");
+        await sendenRef.current(new Blob([]), { text: t, firstWordMs: null, endMs: null, ok: true }, Date.now(), false, true);
+      }
+    } finally {
+      flushing.current = false;
+    }
+  };
+  const flushRef = useRef(flushOutbox);
+  flushRef.current = flushOutbox;
+  useEffect(() => {
+    const online = () => {
+      netzFehler.current = false;
+      void flushRef.current();
+    };
+    window.addEventListener("online", online);
+    return () => window.removeEventListener("online", online);
+  }, []);
+  useEffect(() => {
+    if (phase === "idle") void flushRef.current();
+  }, [phase]);
 
   useEffect(
     () => () => {
@@ -263,6 +347,15 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   const startFreihandRunde = useCallback(async () => {
     if (!freihandRef.current) return;
     try {
+      // Ohne Netz gibt es kein VAD-Dauergespraech (Pegel-Erkennung laeuft im WebView-Mikrofon, die Offline-
+      // Erkennung gehoert dem Plugin): Freihand pausiert, Tippen auf die Entitaet nimmt per Offline-Erkennung auf.
+      if (await sttOffline()) {
+        freihandRef.current = false;
+        setFreihandAktiv(false);
+        setPhase("idle");
+        setInfo("Offline: zum Sprechen die Entität tippen");
+        return;
+      }
       const mic = await ensureMic();
       if (timerRef.current !== null || !freihandRef.current) return; // laeuft schon (z.B. nach Tipp-Stopp)
       const vad = createVad(DEFAULT_VAD);
@@ -311,7 +404,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   }, [ensureMic]);
 
   const senden = useCallback(
-    async (blob: Blob, live: LiveResult | null = null, startedAtMs?: number, typed = false) => {
+    async (blob: Blob, live: LiveResult | null = null, startedAtMs?: number, typed = false, ausOutbox = false) => {
       const my = ++turnRef.current;
       const gueltig = () => turnRef.current === my; // false nach Abbrechen
       // Satzweises Audio: Satz 1 sofort, die weiteren lueckenlos hinterher; Tipp (stopPlayback) verwirft den Rest.
@@ -335,6 +428,12 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
         setTextIn(live.text);
         setQuelle(typed ? "Text" : "Gerät");
       }
+      // Kein Netz: der erkannte Text wartet (nur Text, kein Audio) und geht bei Verbindung raus.
+      if (live?.text?.trim() && navigator.onLine === false) {
+        setPhase("idle");
+        await textWartet(live.text.trim(), ausOutbox);
+        return;
+      }
       try {
         const r = await runTurn({
           client,
@@ -354,6 +453,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
             if (gueltig()) queue.push(c);
           },
         });
+        netzFehler.current = false; // der Server ist erreichbar: ab jetzt wieder der Online-Weg
         if (!gueltig()) return; // abgebrochen: nichts mehr anzeigen oder abspielen
         setLatencyLine(formatLatenz(r.latenz));
         if (r.ttsFehler) setError(`Sprachausgabe: ${r.ttsFehler}`);
@@ -367,6 +467,15 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
         }
       } catch (e) {
         if (!gueltig()) return;
+        // Netz weg mitten in der Sitzung: Text aufheben, die naechste Aufnahme laeuft offline.
+        if (istNetzFehler(e)) {
+          netzFehler.current = true;
+          if (live?.text?.trim()) {
+            setPhase("idle");
+            await textWartet(live.text.trim(), ausOutbox);
+            return;
+          }
+        }
         // schon gelieferte Saetze noch zu Ende sprechen, dann den Fehler zeigen
         queue.markComplete();
         await queue.drain();
@@ -379,6 +488,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     },
     [client, spielen, startFreihandRunde],
   );
+  sendenRef.current = senden;
 
   // --- Halten zum Sprechen ---
   const holdDown = async (ev: React.PointerEvent) => {
@@ -387,6 +497,10 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     audioRef.current?.pause(); // Barge-in: Antwort unterbrechen
     setError("");
     try {
+      if (await sttOffline()) {
+        if (pressing.current) await beginOfflineRecording();
+        return;
+      }
       const mic = await ensureMic();
       // Finger schon wieder oben (Tipp): nicht mehr aufnehmen, Mikrofon sofort frei.
       if (!pressing.current) {
@@ -422,6 +536,11 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     setError("");
     audioRef.current?.pause();
     try {
+      if (await sttOffline()) {
+        await beginOfflineRecording();
+        tapRecording.current = true;
+        return;
+      }
       const mic = await ensureMic();
       if (settingsRef.current.micAus) {
         micSession.release(); // waehrend des Oeffnens ausgeschaltet
@@ -439,6 +558,33 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     if (phaseRef.current !== "recording") return;
     stopTimer();
     setLevel(0);
+    const off = offlineRef.current;
+    if (off) {
+      offlineRef.current = null;
+      await offlineBegin.current;
+      if (Date.now() - holdStart.current < MIN_HOLD_MS) {
+        await off.abort();
+        setPhase("idle");
+        setInfo("Zu kurz — Knopf gedrückt halten, solange du sprichst");
+        return;
+      }
+      setInfo("");
+      const finalizing = ++turnRef.current;
+      const startedAtMs = Date.now();
+      phaseRef.current = "sending";
+      setPhase("sending");
+      const live = await off.finish();
+      if (turnRef.current !== finalizing) return;
+      if (!live.text.trim()) {
+        phaseRef.current = "idle";
+        setPhase("idle");
+        setLiveText("");
+        setInfo("Nichts verstanden");
+        return;
+      }
+      void senden(new Blob([]), live, startedAtMs);
+      return;
+    }
     const mic = micSession.current;
     if (!mic) return;
     if (Date.now() - holdStart.current < MIN_HOLD_MS) {
@@ -583,8 +729,8 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
       return;
     }
     const kurz = Date.now() - holdStart.current < MIN_HOLD_MS;
-    if (settingsRef.current.micMode !== "freihand") {
-      // MANUELL und WACHWORT: Tipp startet die Aufnahme (Orb ist immer Handbedienung), der naechste Tipp sendet sie.
+    if (settingsRef.current.micMode !== "freihand" || (await sttOffline())) {
+      // MANUELL und WACHWORT (und Freihand ohne Netz): Tipp startet die Aufnahme (Orb ist immer Handbedienung), der naechste Tipp sendet sie.
       setInfo("");
       haptic();
       if (phaseRef.current === "recording") {
