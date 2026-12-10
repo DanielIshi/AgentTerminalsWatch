@@ -15,6 +15,7 @@ import com.getcapacitor.annotation.PermissionCallback
 import com.k2fsa.sherpa.onnx.*
 import java.io.File
 import java.io.RandomAccessFile
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -35,13 +36,38 @@ import java.util.concurrent.atomic.AtomicBoolean
 )
 class OfflineSttPlugin : Plugin() {
 
-    private var recognizer: OnlineRecognizer? = null
-    private var loadError: String? = null
+    @Volatile private var recognizer: OnlineRecognizer? = null
+    @Volatile private var loadError: String? = null
+    private val loaded = CountDownLatch(1)
     private val recording = AtomicBoolean(false)
     private val cancelled = AtomicBoolean(false)
     private var recordThread: Thread? = null
 
+    /** Das Modell (70 MB) laedt im Hintergrund: load() laeuft im Hauptfaden und hielte den App-Start an. */
     override fun load() {
+        Thread {
+            try {
+                loadModel()
+            } finally {
+                loaded.countDown()
+            }
+        }.start()
+    }
+
+    /**
+     * Ein Absturz in der nativen Bibliothek reisst die App mit und ist nicht fangbar. Der Zaehler steht deshalb
+     * vor dem Laden auf der Platte und wird danach geloescht: nach zwei Abstuerzen in Folge bleibt die
+     * Offline-Erkennung fuer diese App-Version aus, statt den Start zu verhindern.
+     */
+    private fun loadModel() {
+        val prefs = context.getSharedPreferences("offline_stt", android.content.Context.MODE_PRIVATE)
+        val key = "ladeversuche_" + context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+        val versuche = prefs.getInt(key, 0)
+        if (versuche >= 2) {
+            loadError = "nach zwei Abstuerzen beim Laden abgeschaltet"
+            return
+        }
+        prefs.edit().clear().putInt(key, versuche + 1).commit()
         try {
             val config = OnlineRecognizerConfig(
                 featConfig = FeatureConfig(sampleRate = 16000, featureDim = 80),
@@ -63,14 +89,19 @@ class OfflineSttPlugin : Plugin() {
             // UnsatisfiedLinkError (JNI nicht ladbar) ist ein Error, keine Exception: nicht verschlucken.
             loadError = "${t.javaClass.simpleName}: ${t.message}"
         }
+        prefs.edit().clear().commit()
     }
 
     @PluginMethod
     fun available(call: PluginCall) {
-        val r = JSObject()
-        r.put("available", recognizer != null)
-        loadError?.let { r.put("error", it) }
-        call.resolve(r)
+        // Eigener Faden: alle Plugins teilen sich einen, der darf nicht auf das Modell warten.
+        Thread {
+            loaded.await()
+            val r = JSObject()
+            r.put("available", recognizer != null)
+            loadError?.let { r.put("error", it) }
+            call.resolve(r)
+        }.start()
     }
 
     @PluginMethod
@@ -173,6 +204,8 @@ class OfflineSttPlugin : Plugin() {
                     }
                 }
                 if (!cancelled.get()) {
+                    // Das Modell rechnet in langen Bloecken: ohne Nachlauf-Stille fehlt das letzte Wort.
+                    stream.acceptWaveform(FloatArray(16000 * 3), sampleRate = 16000)
                     stream.inputFinished()
                     while (rec.isReady(stream)) rec.decode(stream)
                     val cur = rec.getResult(stream).text.trim()
