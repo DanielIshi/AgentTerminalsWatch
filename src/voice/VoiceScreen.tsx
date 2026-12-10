@@ -17,7 +17,8 @@ import { OfflineStt, createOfflineSession, offlineSttAvailable } from "./offline
 import { istNetzFehler, waehleSttWeg } from "./sttWeg";
 import { TextOutbox, preferencesStore } from "./textOutbox";
 import { formatLatenz, runTurn, type Quelle } from "./turn";
-import { describeAudio, playAudioB64 } from "./playback";
+import { AudioOut, describeAudio, playAudioB64 } from "./playback";
+import { createBargeIn } from "./bargeIn";
 import { AudioQueue } from "./audioQueue";
 import type { OrbState } from "../home/Orb";
 import { defaultBaseUrl, loadSettings, saveSettings, type MicMode, type VoiceMode, type VoiceSettings } from "./settings";
@@ -103,6 +104,9 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   const [liveHint, setLiveHint] = useState("");
   const [appAktiv, setAppAktiv] = useState(true); // false im Hintergrund: dort laeuft kein Mikrofon
   const [wakeState, setWakeState] = useState<WakeState>("aus");
+  const [lauschtBeimSprechen, setLauschtBeimSprechen] = useState(false);
+  const ausgabePegel = useRef(0); // gerade hoerbare Ausgabe (RMS), Vergleichswert fuers Unterbrechen per Stimme
+  ausgabePegel.current = externalSpeaking ? externalLevel : outLevel;
 
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
@@ -344,7 +348,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     setOutLevel(0);
   }, []);
 
-  const startFreihandRunde = useCallback(async () => {
+  const startFreihandRunde = useCallback(async (unterbrochen?: { rauschen: number }) => {
     if (!freihandRef.current) return;
     try {
       // Ohne Netz gibt es kein VAD-Dauergespraech (Pegel-Erkennung laeuft im WebView-Mikrofon, die Offline-
@@ -352,15 +356,18 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
       if (await sttOffline()) {
         freihandRef.current = false;
         setFreihandAktiv(false);
+        micSession.release();
         setPhase("idle");
         setInfo("Offline: zum Sprechen die Entität tippen");
         return;
       }
       const mic = await ensureMic();
       if (timerRef.current !== null || !freihandRef.current) return; // laeuft schon (z.B. nach Tipp-Stopp)
-      const vad = createVad(DEFAULT_VAD);
+      // Unterbrochen: es wird schon gesprochen, die Aufnahme laeuft sofort (sonst hielte die VAD die Stimme fuers Grundrauschen).
+      const vad = createVad(DEFAULT_VAD, { sprichtSchon: !!unterbrochen, noiseStart: unterbrochen?.rauschen });
       mic.start();
-      setPhase("listening");
+      setPhase(unterbrochen ? "recording" : "listening");
+      if (unterbrochen) startLive();
       quietMs.current = 0;
       stopTimer();
       timerRef.current = window.setInterval(async () => {
@@ -958,6 +965,65 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   }, [wachwortAn, wakeNonce]);
   useEffect(() => () => wakeRef.current?.stop(), []);
 
+  // Unterbrechen per Stimme (#3): Waehrend der Sprachausgabe lauscht ein eigenes Mikrofon (nur Pegel, keine Aufnahme).
+  // Nur in den Modi, in denen die App von selbst zuhoert: Freihand (an) und Wachwort; Manuell bleibt stumm bis zum Tipp.
+  const unterbrechenAktion = useRef<(mic: Mic, rauschen: number) => void>(() => {});
+  unterbrechenAktion.current = (mic, rauschen) => {
+    micSession.adopt(mic);
+    haptic();
+    turnRef.current++; // der unterbrochene Zug ist zu Ende, auch wenn der Server noch Saetze nachliefert
+    suspendedFreihand.current = false; // die neue Runde startet hier, nicht erst nach dem Vorlesen
+    stopPlayback();
+    if (freihandRef.current) return void startFreihandRunde({ rauschen });
+    void tapStart().finally(() => {
+      if (phaseRef.current !== "recording") {
+        micSession.release();
+        setPhase("idle");
+      }
+    });
+  };
+  const unterbrechbar =
+    loaded && !showSettings && appAktiv && !settings.micAus && (phase === "playing" || externalSpeaking) && phase !== "recording" && phase !== "sending" && (freihandAktiv || settings.micMode === "wachwort");
+  useEffect(() => {
+    if (!unterbrechbar) return;
+    let vorbei = false;
+    let mic: Mic | null = null;
+    let iv: number | null = null;
+    const ende = () => {
+      vorbei = true;
+      if (iv !== null) window.clearInterval(iv);
+      iv = null;
+      setLauschtBeimSprechen(false);
+    };
+    void (async () => {
+      try {
+        const m = await openMic();
+        if (vorbei) return m.close();
+        mic = m;
+        // Das Oeffnen kann Android in den Kommunikationsmodus (leiser Kanal) schalten: Medienkanal wiederherstellen.
+        await AudioOut.prepare().catch(() => undefined);
+        if (vorbei) return;
+        setLauschtBeimSprechen(true);
+        const erkenner = createBargeIn();
+        let rauschen = Infinity;
+        iv = window.setInterval(() => {
+          const lvl = m.level();
+          rauschen = Math.min(rauschen, lvl);
+          if (!erkenner.step(lvl, ausgabePegel.current, FRAME_MS)) return;
+          mic = null; // gehoert jetzt der Aufnahme
+          ende();
+          unterbrechenAktion.current(m, rauschen);
+        }, FRAME_MS);
+      } catch {
+        ende(); // ohne Mikrofon bleibt das Unterbrechen per Tipp
+      }
+    })();
+    return () => {
+      ende();
+      mic?.close();
+    };
+  }, [unterbrechbar]);
+
   const speichern = async () => {
     try {
       const next = { ...settings, baseUrl: normalizeBaseUrl(settings.baseUrl) };
@@ -1026,7 +1092,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     denkt: "Tippen: abbrechen",
     spricht: "Tippen: stoppen",
   }[uiState];
-  const micLage = { mode: settings.micMode, micAus: settings.micAus, wake: wakeState, freihandAktiv, phase };
+  const micLage = { mode: settings.micMode, micAus: settings.micAus, wake: wakeState, freihandAktiv, phase, lauschtBeimSprechen };
   const wachwortLauscht = settings.micMode === "wachwort" && !settings.micAus && wakeState === "lauscht";
   const listenLabel = settings.micAus ? "Mikro aus" : wachwortLauscht ? "hört auf Hey Jarvis" : undefined;
   // Orb per Tastatur/Screenreader: wie ein Tipp

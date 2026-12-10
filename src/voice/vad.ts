@@ -50,14 +50,15 @@ export interface Vad {
   reset(): void;
 }
 
-export function createVad(config: VadConfig = DEFAULT_VAD): Vad {
-  let noise = 0;
-  let speaking = false;
+/** sprichtSchon: es wird bereits gesprochen (Unterbrechen per Stimme); noiseStart ist dann das bekannte Grundrauschen. */
+export function createVad(config: VadConfig = DEFAULT_VAD, o: { sprichtSchon?: boolean; noiseStart?: number } = {}): Vad {
+  let noise = o.sprichtSchon ? Math.min(o.noiseStart ?? 0, config.noiseCap) : 0;
+  let speaking = !!o.sprichtSchon;
   let finished = false;
   let speechRun = 0; // zusammenhaengende Millisekunden ueber Schwelle
   let silenceRun = 0; // Stille seit der letzten Sprache
   let elapsed = 0;
-  let warm = true; // erste Frames kalibrieren das Grundrauschen
+  let warm = !o.sprichtSchon; // erste Frames kalibrieren das Grundrauschen
 
   const reset = () => {
     noise = 0;

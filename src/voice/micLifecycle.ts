@@ -25,6 +25,12 @@ export class MicSession {
     return this.opening;
   }
 
+  /** Uebernimmt ein schon offenes Mikrofon (Unterbrechen per Stimme): die Aufnahme beginnt ohne neues Oeffnen. */
+  adopt(m: Mic): void {
+    if (this.mic !== m) this.release();
+    this.mic = m;
+  }
+
   /** Verwirft eine laufende Aufnahme und schliesst Tracks und AudioContext. */
   release(): void {
     const m = this.mic;
