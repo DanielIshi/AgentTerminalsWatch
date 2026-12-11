@@ -147,6 +147,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   const [kannWeiterhoeren, setKannWeiterhoeren] = useState(false);
   const autoWeiterTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [zeigeWeiter, setZeigeWeiter] = useState(false); // "Weiter" nach versehentlichem Stopp
+  const autoResumeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null); // 3s nach Interrupt ohne Sprache
   const seenFeedIds = useRef<Set<string>>(new Set());
   const wakeRef = useRef<WakeController | null>(null);
   const wakeAktion = useRef<() => void>(() => {});
@@ -439,12 +440,21 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
       if (unterbrochen) startLive();
       quietMs.current = 0;
       stopTimer();
+      // Versehentliche Unterbrechung: 3 s ohne Sprache -> Wiedergabe fortsetzen (SPEZ 8, Daniel 11.12.2026)
+      if (unterbrochen && resumeChunks.current) {
+        if (autoResumeTimerRef.current) clearTimeout(autoResumeTimerRef.current);
+        autoResumeTimerRef.current = setTimeout(() => {
+          autoResumeTimerRef.current = null;
+          weiterhoeren();
+        }, 3000);
+      }
       timerRef.current = window.setInterval(async () => {
         const lvl = mic.level();
         setLevel(lvl);
         watchLevel(lvl);
         const ev = vad.step(lvl, FRAME_MS);
         if (ev === "speech_start") {
+          if (autoResumeTimerRef.current) { clearTimeout(autoResumeTimerRef.current); autoResumeTimerRef.current = null; }
           setPhase("recording");
           startLive();
         } else if (ev === "stop" || ev === "discard") {
@@ -537,7 +547,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
               const grund = zweiImFenster ? "2_im_fenster" : "1_laut";
               logEvent("interrupt", "entscheidung", { lvl, schwelle, median, frames: ueberSchwelleTs.length, grund, aktion: "unterbrechen" });
               stoppe();
-              stopPlayback();
+              stopPlayback(true); // Reste speichern: Wiedergabe bei Stille fortsetzen (Daniel 11.12.2026)
               cancelTurn();
               if (freihandRef.current)
                 void startFreihandRunde({ rauschen: lvl });
