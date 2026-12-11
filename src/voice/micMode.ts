@@ -19,7 +19,9 @@ export interface MicLage {
 
 /** Soll der Wachwort-Strom laufen? Nur im Wachwort-Modus, Mikro an, Bildschirm da, App im Vordergrund, nichts anderes am Mikrofon. */
 export function wachwortSoll(l: { mode: MicMode; micAus: boolean; loaded: boolean; showSettings: boolean; appAktiv: boolean; suspend: boolean; phase: string; freihandAktiv: boolean }): boolean {
-  return l.mode === "wachwort" && !l.micAus && l.loaded && !l.showSettings && l.appAktiv && !l.suspend && l.phase === "idle" && !l.freihandAktiv;
+  // Daniel-Direktive 11.12.2026: Wachwort laeuft in JEDEM Zustand (nicht nur idle).
+  // Ausnahme: waehrend einer eigenen Aufnahme (recording) wuerde es das Mikrofon blockieren.
+  return l.mode === "wachwort" && !l.micAus && l.loaded && !l.showSettings && l.appAktiv && !l.suspend && l.phase !== "recording" && !l.freihandAktiv;
 }
 
 /** Die Zeile, die eindeutig sagt, ob gerade zugehoert wird. */

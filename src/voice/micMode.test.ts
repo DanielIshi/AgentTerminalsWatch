@@ -17,7 +17,6 @@ describe("wachwortSoll", () => {
     ["noch nicht geladen", { loaded: false }],
     ["Vorleser spricht", { suspend: true }],
     ["Aufnahme laeuft (Recorder hat das Mikrofon)", { phase: "recording" }],
-    ["Antwort wird gesendet", { phase: "sending" }],
     ["Freihand aktiv", { freihandAktiv: true }],
   ])("laeuft NICHT bei: %s", (_n, patch) => {
     expect(wachwortSoll({ ...basis, ...patch })).toBe(false);

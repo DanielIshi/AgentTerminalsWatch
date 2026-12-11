@@ -10,6 +10,8 @@ import { base64ToBlob } from "./recorder";
 
 
 let _audioUnlocked = false;
+// Persistentes Audio-Element (Autoplay-Lock Android/Capacitor): in Nutzergeste erzeugt, danach wiederverwendet.
+let _singletonAudio: HTMLAudioElement | null = null;
 
 /**
  * Entsperrt die Wiedergabe: ein leiser AudioContext-Impuls innerhalb der Nutzergeste
@@ -20,6 +22,24 @@ let _audioUnlocked = false;
 export function unlockAudio(): void {
   if (_audioUnlocked) return;
   _audioUnlocked = true;
+  // Persistentes Audio-Element in der Nutzergeste erzeugen — auf Android/Capacitor muss new Audio() synchron
+  // innerhalb einer Nutzergeste stehen, sonst blockiert el.play() lautlos.
+  if (!_singletonAudio) {
+    try {
+      const a = new Audio();
+      a.muted = true;
+      const p = a.play();
+      // jsdom gibt kein Promise zurueck (play() = undefined) → kein .catch noetig
+      if (p && typeof (p as Promise<void>).catch === "function") {
+        void (p as Promise<void>).catch(() => {});
+      }
+      a.muted = false;
+      a.pause();
+      _singletonAudio = a;
+    } catch {
+      // Test-/Fallback-Umgebung: ohne Singleton, playAudioB64 faellt auf new Audio(url) zurueck
+    }
+  }
   try {
     const Ctor = (globalThis as any).AudioContext ?? (globalThis as any).webkitAudioContext;
     if (!Ctor) return;
@@ -126,7 +146,19 @@ export async function playAudioB64(b64: string, mime: string, o: PlayOptions = {
   await new Promise<void>((resolve, reject) => {
     laufend?.beenden(); // das bisherige Audio stoppt, sein Aufrufer laeuft normal weiter (resolve)
     const url = URL.createObjectURL(base64ToBlob(b64, mime || "audio/mpeg"));
-    const el = new Audio(url);
+    // Singleton wiederverwenden: das in der Nutzergeste erzeugte Element behaelt den Autoplay-Unlock.
+    // Fallback auf new Audio() nur wenn unlockAudio() noch nicht aufgerufen wurde.
+    const el: HTMLAudioElement = (() => {
+      if (_singletonAudio) {
+        // Alte Blob-URL freigeben, bevor neue gesetzt wird
+        if (_singletonAudio.src && _singletonAudio.src.startsWith("blob:")) {
+          try { URL.revokeObjectURL(_singletonAudio.src); } catch { /* ignore */ }
+        }
+        _singletonAudio.src = url;
+        return _singletonAudio;
+      }
+      return new Audio(url);
+    })();
     if (o.ref) o.ref.current = el;
     if (o.rate) el.playbackRate = o.rate;
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -136,8 +168,11 @@ export async function playAudioB64(b64: string, mime: string, o: PlayOptions = {
       stopMeter();
       if (timer) clearTimeout(timer);
       if (safety) clearTimeout(safety);
-      URL.revokeObjectURL(url);
-      if (o.ref && o.ref.current === el) o.ref.current = null;
+      // Singleton: Blob-URL wird beim naechsten Aufruf (oben) revoked; ref bleibt fuer Barge-in erhalten.
+      if (el !== _singletonAudio) {
+        URL.revokeObjectURL(url);
+        if (o.ref && o.ref.current === el) o.ref.current = null;
+      }
       if (laufend?.el === el) laufend = null;
     };
     laufend = {

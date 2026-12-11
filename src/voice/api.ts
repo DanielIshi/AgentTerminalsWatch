@@ -295,5 +295,21 @@ export function createSpracheClient(
   }
 
 
-  return { login, rundlauf, stt, agentText, tts, sprachStream, verlauf, dauerFeed };
+  /** Schickt gebündelte App-Ereignisse an SPRACHE (/api/sprache/events). Fire-and-forget. */
+  async function postEvents(events: object[]): Promise<void> {
+    if (!events.length) return;
+    try {
+      const base = normalizeBaseUrl(getConfig().baseUrl);
+      const t = token ?? (await login());
+      await fetchFn(tag(`${base}/api/sprache/events`), {
+        method: "POST",
+        headers: { Authorization: `Bearer ${t}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ events }),
+      });
+    } catch {
+      // Event-Log ist Best-Effort, nie einen Fehler werfen
+    }
+  }
+
+  return { login, rundlauf, stt, agentText, tts, sprachStream, verlauf, dauerFeed, postEvents };
 }

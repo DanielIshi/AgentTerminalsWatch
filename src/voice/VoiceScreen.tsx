@@ -148,6 +148,10 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   const wakeAktion = useRef<() => void>(() => {});
   const phaseRef = useRef<Phase>("idle");
   phaseRef.current = phase;
+  /** Zeitstempel des letzten Phasenwechsels (für den Watchdog). */
+  const phaseTs = useRef<number>(Date.now());
+  /** Gepufferte App-Ereignisse für das Event-Log (flush alle 2 s). */
+  const eventBuf = useRef<object[]>([]);
 
   const client = useMemo(
     () =>
@@ -178,6 +182,63 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   useEffect(() => {
     onState?.({ phase, level, busy: phase !== "idle" || freihandAktiv, textIn, textOut, agent: settings.agent });
   }, [phase, level, freihandAktiv, textIn, textOut, settings.agent, onState]);
+
+  // --- Event-Log + Phasen-Wächter (Anforderung #11 + #9-Fix) ---
+  /** Ereignis im lokalen Puffer ablegen (flush alle 2 s nach SPRACHE). */
+  const logEvent = (mode: string, event: string, details?: object) => {
+    eventBuf.current.push({ ts: Date.now() / 1000, mode, event, ...(details ?? {}) });
+  };
+
+  /** Phasenwechsel: Timestamp merken + Event loggen. */
+  useEffect(() => {
+    phaseTs.current = Date.now();
+    logEvent("phase", "change", { phase });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase]);
+
+  /** Event-Flush alle 2 s. */
+  useEffect(() => {
+    const iv = setInterval(() => {
+      const buf = eventBuf.current.splice(0);
+      if (buf.length) void client.postEvents(buf);
+    }, 2_000);
+    return () => clearInterval(iv);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /** Phasen-Wächter: Hänger erkennen und zurücksetzen.
+   *  recording > 60 s, sending > 90 s, playing > 120 s → idle + Freihand neu.
+   *  Freihand aktiv aber phase=idle und kein Timer → Runde neu starten. */
+  useEffect(() => {
+    const iv = setInterval(() => {
+      const stuck = Date.now() - phaseTs.current;
+      const p = phaseRef.current;
+      const limit =
+        p === "recording" ? 60_000 :
+        p === "sending"   ? 90_000 :
+        p === "playing"   ? 120_000 : 0;
+      if (limit && stuck > limit) {
+        logEvent("watchdog", "reset", { phase: p, stuck_ms: stuck });
+        // Alles abbrechen + auf idle
+        queueRef.current?.stop();
+        turnRef.current++;
+        stopTimer();
+        phaseRef.current = "idle";
+        setPhase("idle");
+        setLevel(0);
+        setLiveText("");
+        // Freihand neu starten wenn aktiv
+        if (freihandRef.current) void startFreihandRunde();
+      }
+      // Freihand aktiv, idle, kein VAD-Timer → Runde neu starten
+      if (freihandRef.current && p === "idle" && timerRef.current === null) {
+        logEvent("watchdog", "freihand_restart", {});
+        void startFreihandRunde();
+      }
+    }, 5_000);
+    return () => clearInterval(iv);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Bildschirm bleibt an, solange dieser Bildschirm offen ist.
   useEffect(() => {
@@ -740,6 +801,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   // --- Die Entitaet: Tipp schaltet Freihand an/aus, langes Druecken (>= 350 ms) ist Halten-zum-Sprechen ---
   const orbDown = async (ev: React.PointerEvent) => {
     unlockAudio(); // Autoplay-Gate synchron innerhalb der Nutzergeste oeffnen
+    logEvent("orb", "down", { phase: phaseRef.current, freihand: freihandRef.current });
     if (settingsRef.current.micAus) {
       setInfo("Mikro ist aus, oben auf „Mikro an“ tippen");
       return;
@@ -854,6 +916,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     freihandRef.current = true;
     setFreihandAktiv(true);
     setError("");
+    unlockAudio(); // Anforderung #9: Audio-Element bei Moduswechsel in Nutzergeste entsperren
     await startFreihandRunde();
   };
 
@@ -868,6 +931,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     autoStarted.current = true;
     freihandRef.current = true;
     setFreihandAktiv(true);
+    unlockAudio(); // Anforderung #9: Capacitor erlaubt Autoplay (setMediaPlaybackRequiresUserGesture=false)
     void startFreihandRunde();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded, showSettings, settings.autoListen, settings.user, settings.password]);
@@ -988,8 +1052,25 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   const [wakeNonce, setWakeNonce] = useState(0);
   wakeAktion.current = () => {
     const s = settingsRef.current;
-    if (s.micMode !== "wachwort" || s.micAus || phaseRef.current !== "idle") return;
+    if (s.micMode !== "wachwort" || s.micAus) return;
     haptic();
+    logEvent("wachwort", "erkannt", { phase: phaseRef.current });
+    // Daniel-Direktive 11.12.2026 (SPEZ #12): Wachwort wirkt in JEDEM Zustand.
+    // Laufende Wiedergabe/Denkphase abbrechen, dann Aufnahme starten.
+    if (phaseRef.current === "playing" || phaseRef.current === "sending") {
+      stopPlayback();
+      cancelTurn();
+    }
+    if (phaseRef.current !== "idle") {
+      // Noch nicht idle (z.B. recording/listening im Freihand): abbrechen
+      stopTimer();
+      micSession.current?.cancel();
+      void abortLive();
+      setLevel(0);
+      setLiveText("");
+      phaseRef.current = "idle";
+      setPhase("idle");
+    }
     // Der Strom ist hier schon freigegeben (WakeController.stop vor onWake); erst dann oeffnet der Recorder das Mikrofon.
     void tapStart().finally(() => {
       if (phaseRef.current !== "recording") setWakeNonce((n) => n + 1); // Start misslungen: Wachwort wieder aufnehmen
