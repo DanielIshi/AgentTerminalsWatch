@@ -23,7 +23,7 @@ Daniel hört und liest alles, was ein Agent ihm sagt, ohne dass der Agent daran 
 8. **Weiterhören:** nach Unterbrechung Stelle (Satzgrenze) merken; „weiter“ oder Knopf setzt fort; nach 3 s ohne Sprache
    automatisch fortsetzen (versehentliche Unterbrechung).
 9. **Autoplay:** Ton spielt ohne Play-Knopf (Audio bei Nutzergeste bzw. Moduswechsel entsperrt).
-10. **Latenz:** erster Ton < 2 s nach fertigem Antworttext (gemessen 11.12.: 9,5 s TTS erster Satz).
+10. **Latenz:** erster Ton < 2 s nach fertigem Antworttext (gemessen 11.12.: 9,5 s -> fix 1a4a4e3: SSH-ffmpeg GPU, jetzt ~1.3 s).
 
 ## Betrieb
 - Code-Änderungen an ATW und SPRACHE nur auf **netcup1** (dort laufen Dienst und Sync; anderswo committete Stände
