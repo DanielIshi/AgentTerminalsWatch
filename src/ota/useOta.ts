@@ -56,7 +56,7 @@ export interface OtaStatus {
   jetzt: () => Promise<void>;
 }
 
-export function useOta(isBusy: () => boolean): OtaStatus {
+export function useOta(isBusy: () => boolean, logFn?: (mode: string, event: string, details?: object) => void): OtaStatus {
   const [status, setStatus] = useState<Omit<OtaStatus, "laufend" | "jetzt">>({ native: false, last: "", pending: "" });
   const jetztRef = useRef<() => Promise<void>>(async () => window.location.reload());
   const busyRef = useRef(isBusy);
@@ -121,6 +121,7 @@ export function useOta(isBusy: () => boolean): OtaStatus {
     let alive = true;
     const tick = async () => {
       const r = await ctl.check();
+      logFn?.("ota", "check", { result: r, pending: ctl.pending?.commit ?? "", laufend: APP_COMMIT });
       laufzeit.ota = otaZustand(r, ctl.pending?.commit, ctl.lastError);
       if (alive) setStatus({ native: true, last: r === "error" ? `Fehler: ${ctl.lastError}` : r, pending: ctl.pending?.commit ?? "" });
       await ctl.activateIfAllowed({ backgrounded: document.hidden });
@@ -133,8 +134,12 @@ export function useOta(isBusy: () => boolean): OtaStatus {
     document.addEventListener("visibilitychange", onVis);
     void tick();
     jetztRef.current = async () => {
-      await ctl.check();
-      if (!(await ctl.activateIfAllowed({ backgrounded: true }))) window.location.reload();
+      logFn?.("ota", "jetzt", { laufend: APP_COMMIT });
+      const r = await ctl.check();
+      const pendingCommit = ctl.pending?.commit ?? "";
+      await ctl.activateIfAllowed({ backgrounded: true });
+      logFn?.("ota", "aktiviert", { result: r, pendingCommit });
+      window.location.reload(); // immer neu laden: neues Bundle oder sowieso aktuell
     };
     const iv = window.setInterval(() => void tick(), otaConfig.intervalMs);
     return () => {

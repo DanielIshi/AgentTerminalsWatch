@@ -484,11 +484,17 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
 
       // Interrupt-Hoerer: waehrend der Wiedergabe auf Unterbrechungs-Sprache lauschen (Freihand).
       // echoCancellation=true (recorder.ts) unterdrueckt den TTS-Lautsprecher-Echo.
-      const INTERRUPT_SCHWELLE = 0.30; // Pegel 0..1; unterhalb des Echos
-      const INTERRUPT_MIN_FRAMES = 2;  // mind. 2 aufeinanderfolgende Frames (~100ms)
+      // Erkennung: 2 Frames innerhalb 400ms (nicht zwingend aufeinander) ODER 1 Frame > 1,15x Schwelle.
+      // Adaptive Schwelle: Median der letzten 1 s Pegel + Offset (Hintergrundgeraeusch waehrend Wiedergabe).
+      const INTERRUPT_BASISCHWELLE = 0.30;
+      const INTERRUPT_FENSTER_MS = 400;
+      const INTERRUPT_BOOST = 1.15;
+      const INTERRUPT_HIST_MS = 1000;
       const startInterruptHoerer = async () => {
         if (!freihandRef.current || phaseRef.current !== "playing") return;
-        let konsekutiv = 0;
+        const pegelHist: number[] = [];
+        const maxHistFrames = Math.ceil(INTERRUPT_HIST_MS / FRAME_MS);
+        const ueberSchwelleTs: number[] = [];
         try {
           const mic = await ensureMic();
           mic.start();
@@ -504,19 +510,30 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
           timerH = window.setInterval(() => {
             if (!gueltig() || phaseRef.current !== "playing") { stoppe(); return; }
             const lvl = mic.level();
-            const spricht = lvl > INTERRUPT_SCHWELLE;
+            const jetzt = Date.now();
+            // Pegel-Puffer fuer adaptive Schwelle
+            pegelHist.push(lvl);
+            if (pegelHist.length > maxHistFrames) pegelHist.shift();
+            const sorted = [...pegelHist].sort((a, b) => a - b);
+            const median = sorted[Math.floor(sorted.length / 2)] ?? INTERRUPT_BASISCHWELLE;
+            const schwelle = Math.max(INTERRUPT_BASISCHWELLE, median * 1.5 + 0.04);
+            const spricht = lvl > schwelle;
             if (spricht) {
-              if (konsekutiv === 0)
-                logEvent("interrupt", "sprache_erkannt", { lvl, schwelle: INTERRUPT_SCHWELLE });
-              konsekutiv++;
-            } else {
-              konsekutiv = 0;
+              if (ueberSchwelleTs.length === 0)
+                logEvent("interrupt", "sprache_erkannt", { lvl, schwelle, median });
+              ueberSchwelleTs.push(jetzt);
             }
-            if (konsekutiv >= INTERRUPT_MIN_FRAMES) {
-              logEvent("interrupt", "entscheidung", { lvl, schwelle: INTERRUPT_SCHWELLE, frames: konsekutiv, aktion: "unterbrechen" });
+            // Alte Timestamps aus dem Fenster entfernen
+            while (ueberSchwelleTs.length > 0 && jetzt - ueberSchwelleTs[0] > INTERRUPT_FENSTER_MS)
+              ueberSchwelleTs.shift();
+            const zweiImFenster = ueberSchwelleTs.length >= 2;
+            const einLaut = spricht && lvl > schwelle * INTERRUPT_BOOST;
+            if (zweiImFenster || einLaut) {
+              const grund = zweiImFenster ? "2_im_fenster" : "1_laut";
+              logEvent("interrupt", "entscheidung", { lvl, schwelle, median, frames: ueberSchwelleTs.length, grund, aktion: "unterbrechen" });
               stoppe();
-              stopPlayback();     // Audio anhalten
-              cancelTurn();       // Turn ungueltig machen (gueltig() = false)
+              stopPlayback();
+              cancelTurn();
               if (freihandRef.current)
                 void startFreihandRunde({ rauschen: lvl });
             }
@@ -1117,9 +1134,11 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   const [wakeNonce, setWakeNonce] = useState(0);
   wakeAktion.current = () => {
     const s = settingsRef.current;
-    if (s.micMode !== "wachwort" || s.micAus) return;
+    // Im Wachwort-Modus oder Freihand-playing (wachwort als Interrupt-Trigger)
+    const freihandPlaying = s.micMode === "freihand" && phaseRef.current === "playing";
+    if ((s.micMode !== "wachwort" && !freihandPlaying) || s.micAus) return;
     haptic();
-    logEvent("wachwort", "erkannt", { phase: phaseRef.current });
+    logEvent("wachwort", "erkannt", { phase: phaseRef.current, mode: s.micMode });
     // Daniel-Direktive 11.12.2026 (SPEZ #12): Wachwort wirkt in JEDEM Zustand.
     // Laufende Wiedergabe/Denkphase abbrechen, dann Aufnahme starten.
     if (phaseRef.current === "playing" || phaseRef.current === "sending") {
@@ -1157,11 +1176,12 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
       return;
     }
     wakeRef.current ??= createBrowserWakeController(
-      () => wakeAktion.current(),
+      (score) => { logEvent("wachwort", "erkannt", { score, phase: phaseRef.current }); wakeAktion.current(); },
       (s, fehler) => {
         setWakeState(s);
         if (fehler) setError(`Wachwort: ${fehler}`);
       },
+      (score) => { if (score > 0.3) logEvent("wachwort", "score", { score, phase: phaseRef.current }); },
     );
     void wakeRef.current.start();
     return () => wakeRef.current?.stop(); // Schalter aus / Modus-Wechsel / Aufnahme: Mikrofon sofort frei

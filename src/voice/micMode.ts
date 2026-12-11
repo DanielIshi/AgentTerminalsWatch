@@ -17,11 +17,15 @@ export interface MicLage {
   lauschtBeimSprechen?: boolean;
 }
 
-/** Soll der Wachwort-Strom laufen? Nur im Wachwort-Modus, Mikro an, Bildschirm da, App im Vordergrund, nichts anderes am Mikrofon. */
+/** Soll der Wachwort-Strom laufen? Im Wachwort-Modus UND im Freihand-Modus waehrend der Wiedergabe. */
 export function wachwortSoll(l: { mode: MicMode; micAus: boolean; loaded: boolean; showSettings: boolean; appAktiv: boolean; suspend: boolean; phase: string; freihandAktiv: boolean }): boolean {
-  // Daniel-Direktive 11.12.2026: Wachwort laeuft in JEDEM Zustand (nicht nur idle).
-  // Ausnahme: waehrend einer eigenen Aufnahme (recording) wuerde es das Mikrofon blockieren.
-  return l.mode === "wachwort" && !l.micAus && l.loaded && !l.showSettings && l.appAktiv && !l.suspend && l.phase !== "recording" && !l.freihandAktiv;
+  if (l.micAus || !l.loaded || l.showSettings || !l.appAktiv || l.suspend) return false;
+  if (l.phase === "recording") return false; // Mikrofon waere besetzt
+  // Wachwort-Modus: immer (ausser Freihand aktiv – separater Interrupt-Hoerer)
+  if (l.mode === "wachwort" && !l.freihandAktiv) return true;
+  // Freihand waehrend playing: "Hey Jarvis" als Unterbrechungs-Trigger
+  if (l.freihandAktiv && l.phase === "playing") return true;
+  return false;
 }
 
 /** Die Zeile, die eindeutig sagt, ob gerade zugehoert wird. */

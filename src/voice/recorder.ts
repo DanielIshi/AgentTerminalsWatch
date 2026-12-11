@@ -39,6 +39,26 @@ export async function openMic(): Promise<Mic> {
   const buf = new Float32Array(analyser.fftSize);
   const mimeType = pickMimeType();
 
+  // Vorlaufpuffer (Daniel 11.12.2026): 1,5 s Rolling-Buffer aus 250ms-Chunks = 6 Slots.
+  // Beim start() werden diese Chunks vorangestellt, damit der Anfang der Rede nicht verloren geht.
+  const VORLAUF_CHUNKS = 6; // 6 × 250 ms = 1500 ms
+  const vorlaufBuf: Blob[] = [];
+  let vorlaufRec: MediaRecorder | null = null;
+
+  const startVorlauf = () => {
+    if (closed) return;
+    if (vorlaufRec && vorlaufRec.state !== "inactive") return;
+    vorlaufRec = new MediaRecorder(stream, { ...(mimeType ? { mimeType } : {}), audioBitsPerSecond: 16000 });
+    vorlaufRec.ondataavailable = (e) => {
+      if (e.data.size > 0) {
+        vorlaufBuf.push(e.data);
+        if (vorlaufBuf.length > VORLAUF_CHUNKS) vorlaufBuf.shift();
+      }
+    };
+    vorlaufRec.start(250);
+  };
+  startVorlauf();
+
   let rec: MediaRecorder | null = null;
   let chunks: Blob[] = [];
   let closed = false;
@@ -59,7 +79,14 @@ export async function openMic(): Promise<Mic> {
     start() {
       if (closed) throw new Error("Mikrofon bereits freigegeben");
       if (ctx.state === "suspended") void ctx.resume();
-      chunks = [];
+      // Vorlaufpuffer stoppen und letzte Chunks uebernehmen
+      if (vorlaufRec && vorlaufRec.state !== "inactive") {
+        vorlaufRec.onstop = null;
+        try { vorlaufRec.stop(); } catch { /* ignore */ }
+        vorlaufRec = null;
+      }
+      chunks = [...vorlaufBuf]; // Vorlauf voranstellen
+      vorlaufBuf.length = 0;    // Ring-Buffer leeren
       // Daniel 04.12.: Teiltext-Uploads ueber Mobilnetz dauerten 10-35 s (bis 246 KB); 16 kbit/s Opus
       // reicht Whisper und verkleinert jeden Upload etwa um den Faktor 3.
       rec = new MediaRecorder(stream, { ...(mimeType ? { mimeType } : {}), audioBitsPerSecond: 16000 });
@@ -92,6 +119,12 @@ export async function openMic(): Promise<Mic> {
         r.stop();
       }
       chunks = [];
+      vorlaufBuf.length = 0;
+      if (vorlaufRec && vorlaufRec.state !== "inactive") {
+        vorlaufRec.onstop = null;
+        try { vorlaufRec.stop(); } catch { /* ignore */ }
+        vorlaufRec = null;
+      }
       release();
     },
     snapshot() {

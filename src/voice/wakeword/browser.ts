@@ -85,6 +85,10 @@ export const browserWakeMic: WakeMicSource = {
   },
 };
 
-export function createBrowserWakeController(onWake: (score: number) => void, onState?: ConstructorParameters<typeof WakeController>[3]): WakeController {
-  return new WakeController(loadWakePipeline, browserWakeMic, onWake, onState);
+export function createBrowserWakeController(
+  onWake: (score: number) => void,
+  onState?: ConstructorParameters<typeof WakeController>[3],
+  onScore?: (score: number) => void,
+): WakeController {
+  return new WakeController(loadWakePipeline, browserWakeMic, onWake, onState, {}, onScore);
 }

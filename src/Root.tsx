@@ -10,6 +10,7 @@ import VoiceScreen, { type VoiceState } from "./voice/VoiceScreen";
 import { pickEmbeddable, resolveTileUrls, type Tile } from "./home/tiles";
 import { APP_BUILT, APP_COMMIT } from "./buildInfo";
 import { useOta } from "./ota/useOta";
+import { useBlackbox } from "./voice/useBlackbox";
 import ChatView from "./chat/ChatView";
 import { useCeoFeed, useSpracheClient } from "./chat/useCeoFeed";
 import { istDaniel } from "./chat/verlauf";
@@ -63,13 +64,22 @@ export default function Root() {
   const voiceRef = useRef(voice);
   voiceRef.current = voice;
   const readingRef = useRef(false);
-  const ota = useOta(useCallback(() => readingRef.current || ["recording", "sending", "playing"].includes(voiceRef.current.phase), []));
+  const ota = useOta(
+    useCallback(() => readingRef.current || ["recording", "sending", "playing"].includes(voiceRef.current.phase), []),
+    useCallback((mode: string, event: string, details?: object) => {
+      const ev = { ts: Date.now() / 1000, mode, event, ...(details ?? {}) };
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      void (clientRef.current as any)?.postEvents?.([ev]);
+    }, []),
+  );
   const swipeY = useRef<number | null>(null);
 
   // --- CEO-Nachrichten automatisch vorlesen ---
   const client = useSpracheClient();
   const clientRef = useRef(client);
   clientRef.current = client;
+  // Blackbox: kontinuierlicher Hintergrund-Recorder (Daniel 11.12.2026)
+  useBlackbox(client, useCallback(() => voiceRef.current.phase, []));
   const [vorlesen, setVorlesen] = useState(readVorlesen);
   const vorlesenRef = useRef(vorlesen);
   vorlesenRef.current = vorlesen;

@@ -32,6 +32,7 @@ export class WakeController {
     private readonly onWake: (score: number) => void,
     private readonly onState: (s: WakeState, fehler?: string) => void = () => {},
     opts: { threshold?: number; lockoutMs?: number; now?: () => number } = {},
+    private readonly onScore?: (score: number) => void,
   ) {
     this.trigger = new WakeTrigger((score) => {
       this.stop(); // Mikrofon frei, bevor irgendjemand es oeffnet
@@ -85,6 +86,7 @@ export class WakeController {
         if (this.token !== my) return;
         for (const score of await pipeline.push(s)) {
           if (this.token !== my) return;
+          this.onScore?.(score);
           this.trigger.feed(score);
         }
       })
