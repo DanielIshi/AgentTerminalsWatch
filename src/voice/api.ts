@@ -95,6 +95,13 @@ export interface DauerFeedEintrag {
   audio_mime: string | null;
 }
 
+export interface BildEintrag {
+  id: string;
+  text: string;
+  bild_b64: string;
+  mime: string;
+}
+
 
 export function createSpracheClient(
   getConfig: () => SpracheConfig,
@@ -326,5 +333,25 @@ export function createSpracheClient(
     }
   }
 
-  return { login, rundlauf, stt, agentText, tts, sprachStream, verlauf, dauerFeed, postEvents, postBlackbox };
+
+  async function dauerBilder(
+    gesehen: string[],
+  ): Promise<{ bilder: BildEintrag[] }> {
+    const base = normalizeBaseUrl(getConfig().baseUrl);
+    const q = gesehen.map((id) => `gesehen=${encodeURIComponent(id)}`).join("&");
+    const url = `${base}/api/sprache/dauer-bilder${q ? "?" + q : ""}`;
+    const send = async () => {
+      const t = token ?? (await login());
+      return fetchFn(tag(url), { method: "GET", headers: { Authorization: `Bearer ${t}` } });
+    };
+    let r = await send();
+    if (r.status === 401) {
+      token = null;
+      r = await send();
+    }
+    if (!r.ok) throw new SpracheError(`Dauer-Bilder ${r.status}: ${await detail(r)}`, r.status);
+    return r.json();
+  }
+
+  return { login, rundlauf, stt, agentText, tts, sprachStream, verlauf, dauerFeed, dauerBilder, postEvents, postBlackbox };
 }

@@ -8,7 +8,7 @@ import { Capacitor } from "@capacitor/core";
 import { APP_COMMIT } from "../buildInfo";
 import { KeepAwake } from "@capacitor-community/keep-awake";
 import "./voice.css";
-import { AGENTEN, createSpracheClient, normalizeBaseUrl, type SpracheConfig } from "./api";
+import { AGENTEN, createSpracheClient, normalizeBaseUrl, type SpracheConfig, type BildEintrag } from "./api";
 import { base64ToBlob, openMic, type Mic } from "./recorder";
 import { App as CapApp } from "@capacitor/app";
 import { MicSession, watchAppActivity } from "./micLifecycle";
@@ -149,6 +149,10 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   const [zeigeWeiter, setZeigeWeiter] = useState(false); // "Weiter" nach versehentlichem Stopp
   const autoResumeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null); // 3s nach Interrupt ohne Sprache
   const seenFeedIds = useRef<Set<string>>(new Set());
+  const seenBildIds = useRef<Set<string>>(new Set());
+  // SPEZ 13: Bild-Popup state
+  const [aktivBild, setAktivBild] = useState<BildEintrag | null>(null);
+  const bildTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wakeRef = useRef<WakeController | null>(null);
   const wakeAktion = useRef<() => void>(() => {});
   const phaseRef = useRef<Phase>("idle");
@@ -1360,6 +1364,34 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     return () => clearInterval(iv);
   }, [settings.agent, appAktiv, client]);
 
+  // SPEZ 13: Bild-Popup polling (alle 15 s, unabhaengig von Phase)
+  useEffect(() => {
+    if (!appAktiv) return;
+    const pollBilder = async () => {
+      try {
+        const { bilder } = await client.dauerBilder([...seenBildIds.current]);
+        for (const b of bilder) {
+          if (seenBildIds.current.has(b.id)) continue;
+          seenBildIds.current.add(b.id);
+          // Bild anzeigen
+          setAktivBild(b);
+          // 10 s Auto-Ausblenden
+          if (bildTimerRef.current) clearTimeout(bildTimerRef.current);
+          bildTimerRef.current = setTimeout(() => setAktivBild(null), 10_000);
+          break; // immer nur eines pro Runde
+        }
+        if (seenBildIds.current.size > 200) {
+          const arr = [...seenBildIds.current];
+          seenBildIds.current = new Set(arr.slice(arr.length - 200));
+        }
+      } catch {
+        // Netzwerkfehler ignorieren
+      }
+    };
+    const iv = window.setInterval(() => void pollBilder(), 15_000);
+    return () => clearInterval(iv);
+  }, [appAktiv, client]);
+
   if (!loaded) return <div className="vs" />;
 
   if (showSettings) {
@@ -1488,6 +1520,38 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
         onPlay={onPlay}
         playingText={playingText}
       />
+      {/* SPEZ 13: Bild-Popup */}
+      {aktivBild && (
+        <div
+          className="bild-popup-overlay"
+          onClick={() => {
+            // Tippen: Timer neu starten (offen halten / vergroessern ist via CSS .expanded)
+            if (bildTimerRef.current) clearTimeout(bildTimerRef.current);
+            bildTimerRef.current = setTimeout(() => setAktivBild(null), 15_000);
+          }}
+          onTouchStart={(e) => {
+            // Wischen nach oben/rechts schließt das Popup
+            const start = e.touches[0];
+            const onEnd = (ev: TouchEvent) => {
+              const dx = ev.changedTouches[0].clientX - start.clientX;
+              const dy = ev.changedTouches[0].clientY - start.clientY;
+              if (Math.abs(dx) > 60 || dy < -40) setAktivBild(null);
+              document.removeEventListener("touchend", onEnd);
+            };
+            document.addEventListener("touchend", onEnd, { once: true });
+          }}
+        >
+          <div className="bild-popup-card">
+            <img
+              src={`data:${aktivBild.mime};base64,${aktivBild.bild_b64}`}
+              alt={aktivBild.text}
+              className="bild-popup-img"
+            />
+            <p className="bild-popup-text">{aktivBild.text}</p>
+            <button className="bild-popup-close" onClick={() => setAktivBild(null)}>✕</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
