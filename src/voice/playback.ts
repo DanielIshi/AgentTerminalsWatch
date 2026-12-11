@@ -8,6 +8,33 @@
 import { registerPlugin } from "@capacitor/core";
 import { base64ToBlob } from "./recorder";
 
+
+let _audioUnlocked = false;
+
+/**
+ * Entsperrt die Wiedergabe: ein leiser AudioContext-Impuls innerhalb der Nutzergeste
+ * oeffnet das Autoplay-Gate fuer nachfolgende el.play()-Aufrufe, auch wenn sie
+ * asynchron nach dem Netzwerkaufruf kommen (Capacitor WebView, Chromium).
+ * Muss synchron in der Nutzergeste (orbDown) aufgerufen werden.
+ */
+export function unlockAudio(): void {
+  if (_audioUnlocked) return;
+  _audioUnlocked = true;
+  try {
+    const Ctor = (globalThis as any).AudioContext ?? (globalThis as any).webkitAudioContext;
+    if (!Ctor) return;
+    const ctx = new Ctor() as AudioContext;
+    const buf = ctx.createBuffer(1, 1, 22050);
+    const src2 = ctx.createBufferSource();
+    src2.buffer = buf;
+    src2.connect(ctx.destination);
+    src2.start(0);
+    void ctx.close?.();
+  } catch {
+    // Kein WebAudio: ignorieren; native Wiedergabe klappt ggf. auch so.
+  }
+}
+
 export interface AudioDiag {
   mode: number;
   modeBefore?: number;

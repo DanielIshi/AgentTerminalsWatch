@@ -17,7 +17,7 @@ import { OfflineStt, createOfflineSession, offlineSttAvailable } from "./offline
 import { istNetzFehler, waehleSttWeg } from "./sttWeg";
 import { TextOutbox, preferencesStore } from "./textOutbox";
 import { formatLatenz, runTurn, type Quelle } from "./turn";
-import { AudioOut, describeAudio, playAudioB64 } from "./playback";
+import { AudioOut, describeAudio, playAudioB64, unlockAudio } from "./playback";
 import { createBargeIn } from "./bargeIn";
 import { AudioQueue } from "./audioQueue";
 import type { OrbState } from "../home/Orb";
@@ -683,6 +683,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
 
   // --- Die Entitaet: Tipp schaltet Freihand an/aus, langes Druecken (>= 350 ms) ist Halten-zum-Sprechen ---
   const orbDown = async (ev: React.PointerEvent) => {
+    unlockAudio(); // Autoplay-Gate synchron innerhalb der Nutzergeste oeffnen
     if (settingsRef.current.micAus) {
       setInfo("Mikro ist aus, oben auf „Mikro an“ tippen");
       return;

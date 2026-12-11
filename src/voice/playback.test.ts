@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { describeAudio, playAudioB64, type AudioDiag, type AudioOutPlugin } from "./playback";
+import { describeAudio, playAudioB64, unlockAudio, type AudioDiag, type AudioOutPlugin } from "./playback";
 
 class FakeAudio {
   static last: FakeAudio;
@@ -182,3 +182,15 @@ describe("describeAudio", () => {
     await expect(b).resolves.toBeUndefined();
   });
 });
+
+describe("unlockAudio (Autoplay-Gate)", () => {
+  it("laeuft ohne Fehler durch, auch wenn kein WebAudio vorhanden ist", () => {
+    // AudioContext nicht gestubt (jsdom hat keinen): soll still durchgehen
+    expect(() => unlockAudio()).not.toThrow();
+  });
+
+  it("ist idempotent: mehrfache Aufrufe werfen nicht", () => {
+    expect(() => { unlockAudio(); unlockAudio(); unlockAudio(); }).not.toThrow();
+  });
+});
+
