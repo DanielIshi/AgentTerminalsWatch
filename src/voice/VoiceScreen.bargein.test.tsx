@@ -17,7 +17,7 @@ vi.mock("./recorder", () => ({
   }),
 }));
 vi.mock("./turn", () => ({ runTurn: f.runTurn, formatLatenz: () => "" }));
-vi.mock("./playback", () => ({ AudioOut: { prepare: f.prepare }, describeAudio: () => "", playAudioB64: f.play }));
+vi.mock("./playback", () => ({ AudioOut: { prepare: f.prepare }, describeAudio: () => "", playAudioB64: f.play, unlockAudio: () => {} }));
 vi.mock("./wakeword/browser", () => ({ createBrowserWakeController: () => ({ state: "aus", start: async () => {}, stop: () => {} }) }));
 vi.mock("./vad", async (orig) => {
   const real = await orig<typeof import("./vad")>();
