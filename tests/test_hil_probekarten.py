@@ -118,7 +118,8 @@ def test_get_probekarten_omits_ezent_hil(monkeypatch):
 def test_decision_ja_stored_on_probekarten(monkeypatch):
     """AK2: 'Ja' → decision 'approved' stored on probekarten."""
     mock_hil_store = MagicMock()
-    mock_hil_store.read.return_value = PROBEKARTEN[0]
+    # Karte OHNE Betrag: bei Betrag wird "ja" nie per Sprache gespeichert (GH#5264)
+    mock_hil_store.read.return_value = {**PROBEKARTEN[0], "amount_eur": None}
     mock_hil_store.record_decision.return_value = {"ok": True, "token": "probe-001", "status": "approved"}
 
     monkeypatch.setattr(

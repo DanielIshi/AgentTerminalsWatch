@@ -12,9 +12,10 @@ import sys
 from pathlib import Path
 
 # Ensure SCRIPTS/ is on path (agent_status_api uses same pattern)
-_CLAWD = Path(__file__).resolve().parents[0] / ".." / ".." / "clawd" / "SCRIPTS"
-if str(_CLAWD) not in sys.path:
-    sys.path.insert(0, str(_CLAWD))
+# hil_store.py liegt in <clawd>/SCRIPTS/ops (nicht in SCRIPTS selbst).
+_HIL_STORE_DIR = (Path(__file__).resolve().parents[0] / ".." / ".." / "clawd" / "SCRIPTS" / "ops").resolve()
+if str(_HIL_STORE_DIR) not in sys.path:
+    sys.path.insert(0, str(_HIL_STORE_DIR))
 
 _PROBE_SOURCE = "atw-test"
 
@@ -36,18 +37,23 @@ def get_probekarten() -> list[dict]:
 
 
 def _parse_answer(answer: str) -> str | None:
-    """Parse spoken answer → decision status or None.
+    """Parse spoken answer -> decision status or None.
 
-    Ja/Yes → "approved"
-    Nein/No → "rejected"
-    Anything else → None (unklare, never counts as Ja).
+    NUR "ja" und "nein" zaehlen (Satzzeichen am Ende und Gross-/Kleinschreibung
+    egal). Alles andere ist keine Antwort und nie ein Ja: auch "da", "do", "y",
+    "yes", "no", "nu" (Fuellwoerter bzw. andere Sprache).
     """
-    a = answer.strip().lower()
-    if a in ("ja", "yes", "y", "da", "do"):
+    a = (answer or "").strip().lower().rstrip(".!?, ")
+    if a == "ja":
         return "approved"
-    if a in ("nein", "no", "n", "nu", "neni"):
+    if a == "nein":
         return "rejected"
     return None
+
+
+def _hat_betrag(record: dict) -> bool:
+    """Jede Karte mit amount_eur-Feld (auch 0, Text, NaN) gilt als Geldkarte."""
+    return record.get("amount_eur") is not None
 
 
 def apply_decision(token: str, answer: str) -> dict:
@@ -65,6 +71,10 @@ def apply_decision(token: str, answer: str) -> dict:
     status = _parse_answer(answer)
     if status is None:
         return {"error": f"Unklare Answer {answer!r} — not recognized as Ja/Nein", "status_code": 400}
+
+    if status == "approved" and _hat_betrag(record):
+        # Geld: Sprache allein reicht nicht. Nichts speichern.
+        return {"ok": False, "token": token, "status": "bitte_antippen"}
 
     result = store.record_decision(token, status, approver="ATW", source="atw-test")
     return result

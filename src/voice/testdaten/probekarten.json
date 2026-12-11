@@ -1,0 +1,5 @@
+[
+  { "token": "probe-1", "title": "Testkarte Notizbuch", "amount_eur": null, "recipient": "Musterfirma Test", "source": "atw-test" },
+  { "token": "probe-2", "title": "Testkarte Rechnung", "amount_eur": 25.5, "recipient": "Beispiel Lieferant", "source": "atw-test" },
+  { "token": "probe-3", "title": "Testkarte Abo", "amount_eur": 0, "recipient": "Beispiel Dienst", "source": "atw-test" }
+]
