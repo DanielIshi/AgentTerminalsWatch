@@ -23,7 +23,7 @@ export type Ergebnis =
   | { ergebnis: "keine_entscheidung"; token: string };
 
 export function erkenneAntwort(text: string | null | undefined): Antwort {
-  const t = (text ?? "").trim().toLowerCase().replace(/[.!?,\s]+$/u, "");
+  const t = (text ?? "").trim().toLowerCase().replace(/[.!\s]+$/u, "");
   if (t === "ja") return "ja";
   if (t === "nein") return "nein";
   return "unklar";

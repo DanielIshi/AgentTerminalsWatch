@@ -43,7 +43,7 @@ def _parse_answer(answer: str) -> str | None:
     egal). Alles andere ist keine Antwort und nie ein Ja: auch "da", "do", "y",
     "yes", "no", "nu" (Fuellwoerter bzw. andere Sprache).
     """
-    a = (answer or "").strip().lower().rstrip(".!?, ")
+    a = (answer or "").strip().lower().rstrip(".! ")
     if a == "ja":
         return "approved"
     if a == "nein":

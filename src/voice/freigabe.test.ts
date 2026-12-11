@@ -14,7 +14,7 @@ describe("Antwort erkennen: nur ja und nein zaehlen (GH#5264)", () => {
   it.each([
     "vielleicht", "ja aber nicht", "ja oder nein", "nein ja", "ja nein", "hm", "", "   ",
     "jaja", "nicht ja", "eher nicht", "ich weiss nicht", "da", "do", "y", "yes", "no", "n", "nu",
-    "ja bitte", "freigeben", "ablehnen", "jein",
+    "ja bitte", "freigeben", "ablehnen", "jein", "ja?", "nein?", "Ja ?", "ja,", "ja?!",
   ])("%j ist keine Entscheidung", (t) => {
     expect(erkenneAntwort(t)).toBe("unklar");
   });

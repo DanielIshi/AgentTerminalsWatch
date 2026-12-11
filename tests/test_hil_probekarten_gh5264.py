@@ -33,7 +33,7 @@ def store(monkeypatch):
 
 @pytest.mark.parametrize("wort", ["da", "do", "y", "yes", "n", "no", "nu", "neni",
                                   "Yes", "NO", "jein", "ja nein", "nein ja", "ja aber nicht",
-                                  "vielleicht", "", "  ", "ja ja"])
+                                  "vielleicht", "", "  ", "ja ja", "ja?", "nein?", "Ja ?", "ja,", "ja?!"])
 def test_nur_ja_nein_zaehlen(wort):
     assert hp._parse_answer(wort) is None
 
