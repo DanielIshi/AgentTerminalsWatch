@@ -19,7 +19,7 @@ import { TextOutbox, preferencesStore } from "./textOutbox";
 import { formatLatenz, runTurn, type Quelle } from "./turn";
 import { AudioOut, describeAudio, playAudioB64, unlockAudio } from "./playback";
 import { createBargeIn } from "./bargeIn";
-import { AudioQueue } from "./audioQueue";
+import { AudioQueue, type AudioChunk } from "./audioQueue";
 import type { OrbState } from "../home/Orb";
 import { defaultBaseUrl, loadSettings, saveSettings, type MicMode, type VoiceMode, type VoiceSettings } from "./settings";
 import { createVad, DEFAULT_VAD } from "./vad";
@@ -140,6 +140,9 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   const pressWasFreihand = useRef(false);
   const freihandRef = useRef(false);
   const tapRecording = useRef(false); // Aufnahme per Tipp/Wachwort gestartet: der naechste Tipp sendet
+  const tapAutoVadIv = useRef<number | null>(null); // Auto-VAD-Interval fuer Tap/Wachwort
+  const resumeChunks = useRef<AudioChunk[] | null>(null); // gespeicherte Chunks fuer Weiterhoeren nach Barge-in
+  const [kannWeiterhoeren, setKannWeiterhoeren] = useState(false);
   const wakeRef = useRef<WakeController | null>(null);
   const wakeAktion = useRef<() => void>(() => {});
   const phaseRef = useRef<Phase>("idle");
@@ -555,12 +558,60 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
       }
       beginRecording(mic);
       tapRecording.current = true;
+      setKannWeiterhoeren(false); resumeChunks.current = null; // neue Runde: Weiterhoeren zuruecksetzen
+      // Tap/Wachwort: VAD-basiertes Auto-Ende (1.3 s Stille, 60 s Obergrenze)
+      const capMic = mic;
+      let autoSentOrDiscarded = false;
+      const autoVad = createVad({ ...DEFAULT_VAD, silenceMs: 1300 }, {});
+      const doAutoSend = async () => {
+        if (autoSentOrDiscarded) return;
+        autoSentOrDiscarded = true;
+        tapRecording.current = false;
+        stopTimer();
+        setLevel(0);
+        setInfo("");
+        const finalizing = ++turnRef.current;
+        const startedAtMs = Date.now();
+        phaseRef.current = "sending";
+        setPhase("sending");
+        try {
+          const [blob, live] = await Promise.all([capMic.stop(), stopLive()]);
+          if (turnRef.current !== finalizing) return;
+          void senden(blob, live, startedAtMs);
+        } catch (e) {
+          if (turnRef.current !== finalizing) return;
+          setError(String((e as Error).message ?? e));
+          setPhase("idle");
+        }
+      };
+      tapAutoVadIv.current = window.setInterval(() => {
+        if (phaseRef.current !== "recording" || !tapRecording.current) {
+          clearInterval(tapAutoVadIv.current!); tapAutoVadIv.current = null; return;
+        }
+        // Stoppwort "Ende" / "over": letztes Wort des Live-Texts
+        const lastWord = (liveTextRef.current.trim().toLowerCase().split(/\s+/).pop() ?? "");
+        if (lastWord === "ende" || lastWord === "over") {
+          clearInterval(tapAutoVadIv.current!); tapAutoVadIv.current = null;
+          void doAutoSend(); return;
+        }
+        const ev = autoVad.step(capMic.level(), FRAME_MS);
+        if (ev === "stop") {
+          clearInterval(tapAutoVadIv.current!); tapAutoVadIv.current = null;
+          void doAutoSend();
+        } else if (ev === "discard") {
+          clearInterval(tapAutoVadIv.current!); tapAutoVadIv.current = null;
+          autoSentOrDiscarded = true;
+          tapRecording.current = false;
+          capMic.cancel(); void abortLive(); stopTimer(); setPhase("idle"); setLevel(0);
+        }
+      }, FRAME_MS);
     } catch (e) {
       setError(String((e as Error).message ?? e));
     }
   };
 
   const holdUp = async () => {
+    if (tapAutoVadIv.current !== null) { clearInterval(tapAutoVadIv.current); tapAutoVadIv.current = null; }
     tapRecording.current = false;
     if (phaseRef.current !== "recording") return;
     stopTimer();
@@ -624,7 +675,11 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
       /* keine Haptik verfuegbar */
     }
   };
-  const stopPlayback = () => {
+  const stopPlayback = (saveForWeiterhoeren = false) => {
+    if (saveForWeiterhoeren) {
+      const rem = queueRef.current?.snapshotRemaining() ?? [];
+      if (rem.length > 0) { resumeChunks.current = rem; setKannWeiterhoeren(true); }
+    }
     queueRef.current?.stop();
     const a = audioRef.current;
     if (a && !a.paused) {
@@ -974,7 +1029,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     haptic();
     turnRef.current++; // der unterbrochene Zug ist zu Ende, auch wenn der Server noch Saetze nachliefert
     suspendedFreihand.current = false; // die neue Runde startet hier, nicht erst nach dem Vorlesen
-    stopPlayback();
+    stopPlayback(true); // barge-in: Weiterhoeren anbieten
     if (freihandRef.current) return void startFreihandRunde({ rauschen });
     void tapStart().finally(() => {
       if (phaseRef.current !== "recording") {
@@ -1024,6 +1079,27 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
       mic?.close();
     };
   }, [unterbrechbar]);
+
+  const weiterhoeren = () => {
+    const rem = resumeChunks.current;
+    setKannWeiterhoeren(false);
+    resumeChunks.current = null;
+    if (!rem?.length) return;
+    const my = ++turnRef.current;
+    const q = new AudioQueue(
+      (c) => playAudioB64(c.audio_b64, c.audio_mime, { ref: audioRef, onDiag: (d) => setAudioLine(describeAudio(d)), onLevel: setOutLevel }),
+      { onStart: () => { if (turnRef.current !== my) return; phaseRef.current = "playing"; setPhase("playing"); } },
+    );
+    queueRef.current = q;
+    phaseRef.current = "playing"; setPhase("playing");
+    for (const c of rem) q.push(c);
+    q.markComplete();
+    void q.drain().then(() => {
+      if (turnRef.current !== my) return;
+      setOutLevel(0);
+      if (phaseRef.current === "playing") { phaseRef.current = "idle"; setPhase("idle"); }
+    });
+  };
 
   const speichern = async () => {
     try {
@@ -1106,6 +1182,15 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
 
   return (
     <div className="vs vs-home">
+      {kannWeiterhoeren && (
+        <button
+          className="vs-btn vs-weiter"
+          onClick={weiterhoeren}
+          style={{ position: "absolute", bottom: "90px", left: "50%", transform: "translateX(-50%)", zIndex: 10 }}
+        >
+          ▶ Weiterhoeren
+        </button>
+      )}
       <Home
         phase={phase}
         agent={settings.agent}

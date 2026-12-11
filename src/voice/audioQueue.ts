@@ -59,6 +59,15 @@ export class AudioQueue {
     w.forEach((r) => r());
   }
 
+
+  /** Gibt die noch nicht gespielten Chunks (Reihenfolge Index) zurueck, ohne zu stoppen. */
+  snapshotRemaining(): AudioChunk[] {
+    const all: AudioChunk[] = [];
+    const keys = [...this.buf.keys()].sort((a, b) => a - b);
+    for (const k of keys) all.push(this.buf.get(k)!);
+    return all;
+  }
+
   private nextChunk(): AudioChunk | undefined {
     const exact = this.buf.get(this.next);
     if (exact) {
