@@ -30,3 +30,18 @@ Daniel hört und liest alles, was ein Agent ihm sagt, ohne dass der Agent daran 
   werden vom Synchronisationsmechanismus überschrieben).
 - SPRACHE-Dienst nur mit `systemctl --user restart sprache`. Änderungen an SPRACHE mit ICT abstimmen.
 - Jede Anforderung hat einen Test; ein Test, der eine dieser Anforderungen prüft, wird nicht gelöscht, um grün zu werden.
+
+## Nachträge Daniel 11.12.2026 (ATW-Sitzung, ebenfalls verbindlich)
+11. **Live-Event-Log:** Jede UI-Aktion und jeder Zustandswechsel (Modus, Phase, Knopf, Wachwort-Score, Aufnahme-Start/-Ende mit Grund,
+    Wiedergabe start/blockiert/unterbrochen/weiter, OTA, Latenz je Runde) geht als Ereignis an SPRACHE (`events.jsonl`).
+    Die Bewertung „Soll laut Spezifikation vs. Ist“ macht ein Agent mit Verstand in Abschnitten, kein festes Skript.
+12. **Nur Grün und Blau im Freihand-Modus:** Grün = zuhören/sprechen, Blau = Wiedergabe. Nach dem Sprechen automatisch Blau,
+    danach automatisch wieder Grün. Kein Zustand, in dem nichts geht; Knopf und „Hey Jarvis“ wirken in JEDEM Zustand.
+13. **Bild-Popup:** Der Agent kann Daniel ein Bild zeigen (Plan, Foto, Screenshot): kurzer Hinweiston/Notification, Popup mit Bild
+    und einer Zeile Text, blendet nach 10 s aus (Tippen = offen halten/vergrößern, Wischen = zu). Gleiche Zustell-/ID-Regeln wie Text.
+    Agent-Aufruf auf netcup1: `~/projects/SPRACHE/tools/zeige_bild.sh <bild> "<text>"`.
+14. **Blackbox:** Das Mikrofon schneidet in jedem Modus durchgehend mit (10-s-Stücke mit Zeitstempel und Phase an SPRACHE, STT,
+    Event-Log), 3 Tage Aufbewahrung. Vorlaufpuffer 1,5 s, damit Satzanfänge nicht fehlen. Whisper-Halluzinationen auf Stille
+    („Vielen Dank.“ u. ä.) werden verworfen und geloggt, nicht an den Agenten geschickt.
+15. **Unterbrechungswörter** während der Wiedergabe: „stopp“, „stop“, „warte“, „warte mal“, „ey“, „Hey Jarvis“; dazu Tippen.
+    Stoppwörter zum Beenden der eigenen Aufnahme: „Ende“, „hier Ende“, „over“.
