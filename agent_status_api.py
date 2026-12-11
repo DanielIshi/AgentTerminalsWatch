@@ -368,3 +368,48 @@ def ntfy_dead_alert(
         raise RuntimeError(
             f"ntfy POST failed: HTTP {response.status_code} — {response.text}"
         )
+
+# ── HIL Probekarten (GH#5264 Teil A) ─────────────────────────────────────────
+
+from pydantic import BaseModel
+
+
+class ProbekartenResponse(BaseModel):
+    probekarten: list[dict]
+
+
+class DecisionRequest(BaseModel):
+    token: str
+    answer: str
+
+
+class DecisionResponse(BaseModel):
+    ok: Optional[bool]
+    token: Optional[str]
+    status: Optional[str]
+    error: Optional[str] = None
+    status_code: Optional[int] = None
+
+
+@app.get("/hil/probekarten", response_model=ProbekartenResponse)
+def get_probekarten():
+    """GET pending probekarten (source=atw-test) from HIL queue."""
+    from hil_probekarten import get_probekarten as _get
+    return ProbekartenResponse(probekarten=_get())
+
+
+@app.post("/hil/decision", response_model=DecisionResponse)
+def post_decision(req: DecisionRequest):
+    """POST Ja/Nein decision for a probekarten."""
+    from hil_probekarten import apply_decision as _decide
+    result = _decide(req.token, req.answer)
+    if result.get("error"):
+        raise HTTPException(
+            status_code=result["status_code"],
+            detail=result["error"],
+        )
+    return DecisionResponse(
+        ok=result.get("ok"),
+        token=result.get("token"),
+        status=result.get("status"),
+    )
