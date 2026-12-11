@@ -634,8 +634,14 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
       interruptCleanupRef.current = null;
       if (!gueltig()) return;
       logEvent("senden", "fertig", { freihand: freihandRef.current, timerLaeuft: timerRef.current !== null });
-      setPhase("idle");
-      if (freihandRef.current) void startFreihandRunde();
+      if (freihandRef.current) {
+        // Freihand: direkt auf "listening" (gruen) statt Flacker nach "idle" (Daniel 11.12.2026)
+        phaseRef.current = "listening";
+        setPhase("listening");
+        void startFreihandRunde();
+      } else {
+        setPhase("idle");
+      }
     },
     [client, spielen, startFreihandRunde],
   );
