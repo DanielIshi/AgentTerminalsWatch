@@ -145,6 +145,8 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   const tapAutoVadIv = useRef<number | null>(null); // Auto-VAD-Interval fuer Tap/Wachwort
   const resumeChunks = useRef<AudioChunk[] | null>(null); // gespeicherte Chunks fuer Weiterhoeren nach Barge-in
   const [kannWeiterhoeren, setKannWeiterhoeren] = useState(false);
+  const autoWeiterTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [zeigeWeiter, setZeigeWeiter] = useState(false); // "Weiter" nach versehentlichem Stopp
   const seenFeedIds = useRef<Set<string>>(new Set());
   const wakeRef = useRef<WakeController | null>(null);
   const wakeAktion = useRef<() => void>(() => {});
@@ -481,6 +483,9 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     async (blob: Blob, live: LiveResult | null = null, startedAtMs?: number, typed = false, ausOutbox = false) => {
       const my = ++turnRef.current;
       const gueltig = () => turnRef.current === my; // false nach Abbrechen
+      // Echte Runde gestartet: versehentlichen Stopp-Timer loeschen
+      if (autoWeiterTimerRef.current) { clearTimeout(autoWeiterTimerRef.current); autoWeiterTimerRef.current = null; }
+      setZeigeWeiter(false);
 
       // Interrupt-Hoerer: waehrend der Wiedergabe auf Unterbrechungs-Sprache lauschen (Freihand).
       // echoCancellation=true (recorder.ts) unterdrueckt den TTS-Lautsprecher-Echo.
@@ -999,6 +1004,18 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
       audioRef.current?.pause();
       setLevel(0);
       setPhase("idle");
+      // Versehentlicher Stopp waehrend Zuhoeren: 3 s Weiter-Angebot + Auto-Neustart (Daniel 11.12.2026)
+      if (phaseRef.current === "listening") {
+        setZeigeWeiter(true);
+        if (autoWeiterTimerRef.current) clearTimeout(autoWeiterTimerRef.current);
+        autoWeiterTimerRef.current = setTimeout(() => {
+          autoWeiterTimerRef.current = null;
+          setZeigeWeiter(false);
+          freihandRef.current = true;
+          setFreihandAktiv(true);
+          void startFreihandRunde();
+        }, 3000);
+      }
       return;
     }
     freihandRef.current = true;
@@ -1406,6 +1423,21 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
           style={{ position: "absolute", bottom: "90px", left: "50%", transform: "translateX(-50%)", zIndex: 10 }}
         >
           ▶ Weiterhoeren
+        </button>
+      )}
+      {zeigeWeiter && (
+        <button
+          className="vs-btn vs-weiter"
+          onClick={() => {
+            if (autoWeiterTimerRef.current) { clearTimeout(autoWeiterTimerRef.current); autoWeiterTimerRef.current = null; }
+            setZeigeWeiter(false);
+            freihandRef.current = true;
+            setFreihandAktiv(true);
+            void startFreihandRunde();
+          }}
+          style={{ position: "absolute", bottom: "130px", left: "50%", transform: "translateX(-50%)", zIndex: 10 }}
+        >
+          🎤 Weiter
         </button>
       )}
       <Home
