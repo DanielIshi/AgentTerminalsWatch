@@ -139,6 +139,8 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   const pressing = useRef(false); // Finger liegt auf der Entitaet
   const pressWasFreihand = useRef(false);
   const freihandRef = useRef(false);
+  /** Cleanup-Funktion fuer den Interrupt-Hoerer waehrend der Wiedergabe. */
+  const interruptCleanupRef = useRef<(() => void) | null>(null);
   const tapRecording = useRef(false); // Aufnahme per Tipp/Wachwort gestartet: der naechste Tipp sendet
   const tapAutoVadIv = useRef<number | null>(null); // Auto-VAD-Interval fuer Tap/Wachwort
   const resumeChunks = useRef<AudioChunk[] | null>(null); // gespeicherte Chunks fuer Weiterhoeren nach Barge-in
@@ -192,7 +194,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   /** Phasenwechsel: Timestamp merken + Event loggen. */
   useEffect(() => {
     phaseTs.current = Date.now();
-    logEvent("phase", "change", { phase });
+    logEvent("phase", "change", { phase, mode: settingsRef.current.micMode });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase]);
 
@@ -479,6 +481,51 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     async (blob: Blob, live: LiveResult | null = null, startedAtMs?: number, typed = false, ausOutbox = false) => {
       const my = ++turnRef.current;
       const gueltig = () => turnRef.current === my; // false nach Abbrechen
+
+      // Interrupt-Hoerer: waehrend der Wiedergabe auf Unterbrechungs-Sprache lauschen (Freihand).
+      // echoCancellation=true (recorder.ts) unterdrueckt den TTS-Lautsprecher-Echo.
+      const INTERRUPT_SCHWELLE = 0.30; // Pegel 0..1; unterhalb des Echos
+      const INTERRUPT_MIN_FRAMES = 2;  // mind. 2 aufeinanderfolgende Frames (~100ms)
+      const startInterruptHoerer = async () => {
+        if (!freihandRef.current || phaseRef.current !== "playing") return;
+        let konsekutiv = 0;
+        try {
+          const mic = await ensureMic();
+          mic.start();
+          setLauschtBeimSprechen(true);
+          let timerH: number | null = null;
+          const stoppe = () => {
+            if (timerH !== null) { clearInterval(timerH); timerH = null; }
+            mic.cancel();
+            setLauschtBeimSprechen(false);
+            interruptCleanupRef.current = null;
+          };
+          interruptCleanupRef.current = stoppe;
+          timerH = window.setInterval(() => {
+            if (!gueltig() || phaseRef.current !== "playing") { stoppe(); return; }
+            const lvl = mic.level();
+            const spricht = lvl > INTERRUPT_SCHWELLE;
+            if (spricht) {
+              if (konsekutiv === 0)
+                logEvent("interrupt", "sprache_erkannt", { lvl, schwelle: INTERRUPT_SCHWELLE });
+              konsekutiv++;
+            } else {
+              konsekutiv = 0;
+            }
+            if (konsekutiv >= INTERRUPT_MIN_FRAMES) {
+              logEvent("interrupt", "entscheidung", { lvl, schwelle: INTERRUPT_SCHWELLE, frames: konsekutiv, aktion: "unterbrechen" });
+              stoppe();
+              stopPlayback();     // Audio anhalten
+              cancelTurn();       // Turn ungueltig machen (gueltig() = false)
+              if (freihandRef.current)
+                void startFreihandRunde({ rauschen: lvl });
+            }
+          }, FRAME_MS);
+        } catch (_e) {
+          setLauschtBeimSprechen(false);
+          logEvent("interrupt", "fehler", { msg: String((_e as Error)?.message ?? _e) });
+        }
+      };
       // Satzweises Audio: Satz 1 sofort, die weiteren lueckenlos hinterher; Tipp (stopPlayback) verwirft den Rest.
       const queue = new AudioQueue(
         (c) => playAudioB64(c.audio_b64, c.audio_mime, { ref: audioRef, onDiag: (d) => setAudioLine(describeAudio(d)), onLevel: setOutLevel }),
@@ -487,6 +534,9 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
             if (!gueltig()) return;
             phaseRef.current = "playing";
             setPhase("playing");
+            // Freihand: waehrend der Wiedergabe auf Unterbrechungs-Sprache hoeren
+            if (settingsRef.current.micMode === "freihand" && freihandRef.current)
+              void startInterruptHoerer();
           },
         },
       );
@@ -529,6 +579,14 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
         if (!gueltig()) return; // abgebrochen: nichts mehr anzeigen oder abspielen
         setLatencyLine(formatLatenz(r.latenz));
         if (r.ttsFehler) setError(`Sprachausgabe: ${r.ttsFehler}`);
+        // Event-Log: Latenzen je Runde fuer Pruef-Agenten (Daniel-Anforderung 11.12.)
+        logEvent("latenz", "runde", {
+          stt_s: r.latenz?.sttS ?? null,
+          agent_s: r.latenz?.agentS ?? null,
+          tts_s: r.latenz?.ttsS ?? null,
+          tts_erster_satz_s: r.latenz?.ttsErsterSatzS ?? null,
+          gesamt_s: startedAtMs ? (Date.now() - startedAtMs) / 1000 : null,
+        });
         if (r.gestreamt) {
           queue.markComplete();
           await queue.drain(); // erst nach dem letzten Satz wieder zuhoeren
@@ -554,7 +612,11 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
         if (!gueltig()) return;
         setError(String((e as Error).message ?? e));
       }
+      // Interrupt-Hoerer stoppen, falls Wiedergabe natuerlich zu Ende gegangen
+      interruptCleanupRef.current?.();
+      interruptCleanupRef.current = null;
       if (!gueltig()) return;
+      logEvent("senden", "fertig", { freihand: freihandRef.current, timerLaeuft: timerRef.current !== null });
       setPhase("idle");
       if (freihandRef.current) void startFreihandRunde();
     },
@@ -750,6 +812,9 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     }
     onStopSpeaking?.();
     setOutLevel(0);
+    // Interrupt-Hoerer stoppen, falls aktiv (z.B. Orb-Tipp waehrend Wiedergabe)
+    interruptCleanupRef.current?.();
+    interruptCleanupRef.current = null;
   };
   /** Getippte Nachricht: gleicher Weg wie Sprache (Agent -> Antwort -> Vorlesen), nur ohne STT. */
   const sendText = (raw: string) => {
