@@ -3,12 +3,21 @@
  * Nimmt ab App-Start dauerhaft mit Opus/WebM auf (~16 kbit/s) und schickt
  * alle 10 s einen Chunk an SPRACHE /api/sprache/blackbox.
  * Die Phase (aktuelle App-Phase) wird pro Chunk mit übergeben.
+ *
+ * FIX (ICT-Review 11.12.2026 / GH#5XXX):
+ * MediaRecorder mit timeslice-Modus liefert nur beim ersten ondataavailable-Event
+ * einen vollständigen WebM-Blob (EBML-Header + Cluster). Alle weiteren Events
+ * enthalten nur rohe Cluster-Daten ohne Header → ffprobe: "EBML header parsing failed".
+ *
+ * Korrektur: je 10-s-Stück stop() + neuer MediaRecorder (kein timeslice).
+ * ondataavailable feuert einmalig bei stop() mit einem standalone-decodierbaren WebM.
  */
 import { useEffect, useRef } from "react";
 
 /** Minimales Interface: nur postBlackbox wird benutzt. */
 export interface BlackboxClient {
   postBlackbox?: (chunk: Blob, phase: string) => Promise<void>;
+  logEvent?: (event: string, data: Record<string, unknown>) => void;
 }
 
 /** Chunk-Länge in Millisekunden */
@@ -24,6 +33,7 @@ export function useBlackbox(
   clientRef.current = client;
   const getPhaseRef = useRef(getPhase);
   getPhaseRef.current = getPhase;
+  const streamRef = useRef<MediaStream | null>(null);
 
   useEffect(() => {
     if (!client) return;
@@ -33,47 +43,88 @@ export function useBlackbox(
     let alive = true;
     let timer: ReturnType<typeof setTimeout> | null = null;
 
+    const mimeType = ["audio/webm;codecs=opus", "audio/webm"].find(
+      (m) => MediaRecorder.isTypeSupported(m),
+    );
+
+    const logFehler = (grund: string, detail?: unknown) => {
+      // Event "blackbox/fehler" für SPRACHE-Event-Log (ICT-Review 11.12.2026)
+      try {
+        void (clientRef.current as BlackboxClient)?.logEvent?.(
+          "blackbox/fehler",
+          { grund, detail: String(detail ?? ""), ts: Date.now() },
+        );
+      } catch { /* nie die Blackbox selbst crashen */ }
+      console.warn("[Blackbox] Fehler:", grund, detail);
+    };
+
+    /**
+     * Startet einen einzelnen 10-s-Recorder-Lauf:
+     * - kein timeslice → ondataavailable feuert einmalig beim stop()
+     * - jeder Blob ist eigenständig decodierbar (vollständiges WebM mit EBML-Header)
+     */
+    const startChunk = (stream: MediaStream) => {
+      if (!alive) return;
+
+      let rec: MediaRecorder;
+      try {
+        rec = new MediaRecorder(stream, {
+          ...(mimeType ? { mimeType } : {}),
+          audioBitsPerSecond: 16_000,
+        });
+      } catch (err) {
+        logFehler("MediaRecorder-Konstruktion gescheitert", err);
+        return;
+      }
+      recRef.current = rec;
+
+      rec.ondataavailable = (e) => {
+        if (!alive) return;
+        if (e.data.size > 100) {
+          const blob = new Blob([e.data], { type: rec.mimeType || mimeType || "audio/webm" });
+          const phase = getPhaseRef.current();
+          void (clientRef.current as BlackboxClient)?.postBlackbox?.(blob, phase);
+        }
+        // Nach stop() + ondataavailable nächsten Chunk starten
+        if (alive) {
+          timer = setTimeout(() => startChunk(stream), 0);
+        }
+      };
+
+      rec.onerror = (evt) => {
+        logFehler("MediaRecorder onerror", evt);
+        if (alive) {
+          // Kurze Pause, dann neuer Versuch mit demselben Stream
+          timer = setTimeout(() => startChunk(stream), 2_000);
+        }
+      };
+
+      rec.start(); // KEIN timeslice – kompletter Blob beim stop()
+      // Nach CHUNK_MS stoppen → ondataavailable feuert und startet den nächsten Chunk
+      timer = setTimeout(() => {
+        if (alive && rec.state === "recording") {
+          try {
+            rec.stop();
+          } catch (err) {
+            logFehler("rec.stop() gescheitert", err);
+          }
+        }
+      }, CHUNK_MS);
+    };
+
     const start = async () => {
       let stream: MediaStream;
       try {
         stream = await navigator.mediaDevices.getUserMedia({
           audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
         });
-      } catch {
+      } catch (err) {
+        logFehler("getUserMedia gescheitert", err);
         return; // Kein Mikrofon – kein Blackbox
       }
       if (!alive) { stream.getTracks().forEach((t) => t.stop()); return; }
-
-      const mimeType = ["audio/webm;codecs=opus", "audio/webm"].find(
-        (m) => MediaRecorder.isTypeSupported(m),
-      );
-      let chunks: Blob[] = [];
-      const rec = new MediaRecorder(stream, {
-        ...(mimeType ? { mimeType } : {}),
-        audioBitsPerSecond: 16_000,
-      });
-      recRef.current = rec;
-      rec.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
-
-      const flush = () => {
-        if (!alive) return;
-        if (chunks.length > 0) {
-          const blob = new Blob(chunks, { type: rec.mimeType || mimeType || "audio/webm" });
-          chunks = [];
-          const phase = getPhaseRef.current();
-          void (clientRef.current as BlackboxClient)?.postBlackbox?.(blob, phase);
-        }
-        if (rec.state === "recording") {
-          timer = setTimeout(flush, CHUNK_MS);
-        }
-      };
-
-      rec.start(250);
-      timer = setTimeout(flush, CHUNK_MS);
-
-      rec.onerror = () => {
-        if (alive) { stream.getTracks().forEach((t) => t.stop()); }
-      };
+      streamRef.current = stream;
+      startChunk(stream);
     };
 
     void start();
@@ -86,6 +137,8 @@ export function useBlackbox(
         try { r.stop(); } catch { /* ignore */ }
       }
       recRef.current = null;
+      const s = streamRef.current;
+      if (s) { s.getTracks().forEach((t) => t.stop()); streamRef.current = null; }
     };
   }, [client]);
 }
