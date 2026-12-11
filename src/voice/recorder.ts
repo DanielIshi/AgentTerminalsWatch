@@ -39,6 +39,9 @@ export async function openMic(): Promise<Mic> {
   const buf = new Float32Array(analyser.fftSize);
   const mimeType = pickMimeType();
 
+  let rec: MediaRecorder | null = null;
+  let chunks: Blob[] = [];
+  let closed = false;
   // Vorlaufpuffer (Daniel 11.12.2026): 1,5 s Rolling-Buffer aus 250ms-Chunks = 6 Slots.
   // Beim start() werden diese Chunks vorangestellt, damit der Anfang der Rede nicht verloren geht.
   const VORLAUF_CHUNKS = 6; // 6 × 250 ms = 1500 ms
@@ -58,10 +61,6 @@ export async function openMic(): Promise<Mic> {
     vorlaufRec.start(250);
   };
   startVorlauf();
-
-  let rec: MediaRecorder | null = null;
-  let chunks: Blob[] = [];
-  let closed = false;
   // Einmal-Mikrofon: nach jeder Aufnahme (stop/cancel) und bei close() werden alle Tracks
   // beendet und der AudioContext geschlossen. Nie ein Stream zwischen Aufnahmen halten,
   // sonst ist das Mikrofon in anderen Apps (Telegram) blockiert.
