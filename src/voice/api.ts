@@ -88,6 +88,14 @@ async function detail(r: Response): Promise<string> {
   }
 }
 
+export interface DauerFeedEintrag {
+  id: string;
+  text: string;
+  audio_b64: string | null;
+  audio_mime: string | null;
+}
+
+
 export function createSpracheClient(
   getConfig: () => SpracheConfig,
   fetchFn: typeof fetch = fetch,
@@ -266,5 +274,26 @@ export function createSpracheClient(
     return r.json();
   }
 
-  return { login, rundlauf, stt, agentText, tts, sprachStream, verlauf };
+  async function dauerFeed(
+    agent: string,
+    gesehen: string[],
+  ): Promise<{ texte: DauerFeedEintrag[] }> {
+    const base = normalizeBaseUrl(getConfig().baseUrl);
+    const q = gesehen.map((id) => `gesehen=${encodeURIComponent(id)}`).join("&");
+    const url = `${base}/api/sprache/dauer-feed?agent=${encodeURIComponent(agent)}${q ? "&" + q : ""}`;
+    const send = async () => {
+      const t = token ?? (await login());
+      return fetchFn(tag(url), { method: "GET", headers: { Authorization: `Bearer ${t}` } });
+    };
+    let r = await send();
+    if (r.status === 401) {
+      token = null;
+      r = await send();
+    }
+    if (!r.ok) throw new SpracheError(`Dauer-Feed ${r.status}: ${await detail(r)}`, r.status);
+    return r.json();
+  }
+
+
+  return { login, rundlauf, stt, agentText, tts, sprachStream, verlauf, dauerFeed };
 }

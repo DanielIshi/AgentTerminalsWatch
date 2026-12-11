@@ -143,6 +143,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   const tapAutoVadIv = useRef<number | null>(null); // Auto-VAD-Interval fuer Tap/Wachwort
   const resumeChunks = useRef<AudioChunk[] | null>(null); // gespeicherte Chunks fuer Weiterhoeren nach Barge-in
   const [kannWeiterhoeren, setKannWeiterhoeren] = useState(false);
+  const seenFeedIds = useRef<Set<string>>(new Set());
   const wakeRef = useRef<WakeController | null>(null);
   const wakeAktion = useRef<() => void>(() => {});
   const phaseRef = useRef<Phase>("idle");
@@ -1179,6 +1180,50 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     if (phaseRef.current === "recording") return void (await holdUp());
     if (phaseRef.current === "idle") await tapStart();
   };
+
+  // Dauer-Feed: alle 12 s neue HAUSPLANER-Antworten abholen und vorlesen,
+  // wenn die App im Vordergrund und kein Gespraech laeuft.
+  useEffect(() => {
+    if (settings.agent !== "HAUSPLANER" || !appAktiv) return;
+    const poll = async () => {
+      if (phaseRef.current !== "idle") return; // laufende Aufnahme/Wiedergabe nicht unterbrechen
+      try {
+        const { texte } = await client.dauerFeed("HAUSPLANER", [...seenFeedIds.current]);
+        for (const e of texte) {
+          if (seenFeedIds.current.has(e.id)) continue;
+          seenFeedIds.current.add(e.id);
+          if (!e.audio_b64 || !e.audio_mime) continue;
+          if (phaseRef.current !== "idle") break; // Zustand hat sich zwischenzeitlich geaendert
+          const chunk: AudioChunk = { index: 0, text: e.text, audio_b64: e.audio_b64, audio_mime: e.audio_mime, letzte: true };
+          const q = new AudioQueue(
+            (c) => playAudioB64(c.audio_b64, c.audio_mime, { ref: audioRef, onDiag: (d) => setAudioLine(describeAudio(d)), onLevel: setOutLevel }),
+          );
+          queueRef.current = q;
+          setPhase("playing");
+          phaseRef.current = "playing";
+          q.push(chunk);
+          q.markComplete();
+          void q.drain().then(() => {
+            if (phaseRef.current === "playing") {
+              setPhase("idle");
+              phaseRef.current = "idle";
+            }
+          });
+          break; // immer nur einen Eintrag pro Poll-Runde starten
+        }
+        // seenFeedIds auf max. 200 Eintraege begrenzen
+        if (seenFeedIds.current.size > 200) {
+          const arr = [...seenFeedIds.current];
+          seenFeedIds.current = new Set(arr.slice(arr.length - 200));
+        }
+      } catch {
+        // Netzwerkfehler ignorieren — naechster Poll-Zyklus versucht es erneut
+      }
+    };
+    const iv = window.setInterval(() => void poll(), 12_000);
+    return () => clearInterval(iv);
+  }, [settings.agent, appAktiv, client]);
+
 
   return (
     <div className="vs vs-home">
