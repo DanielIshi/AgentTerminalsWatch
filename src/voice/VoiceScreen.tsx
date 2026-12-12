@@ -162,6 +162,10 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   const phaseTs = useRef<number>(Date.now());
   /** Gepufferte App-Ereignisse für das Event-Log (flush alle 2 s). */
   const eventBuf = useRef<object[]>([]);
+  /** Stoppwort-in-recording: Aufnahme sicher von aussen abbrechen (Mic + Timer). */
+  const cancelRecordingRef = useRef<(() => void)>(() => {});
+  /** Endwort-in-recording: Aufnahme sofort beenden und senden (wie VAD "stop"). */
+  const forceStopRef = useRef(false);
 
   const client = useMemo(
     () =>
@@ -453,6 +457,9 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
           weiterhoeren();
         }, 3000);
       }
+      // Stoppwort-in-recording: Aufnahme von aussen abbrechbar machen
+      cancelRecordingRef.current = () => { stopTimer(); mic.cancel(); void abortLive(); };
+      forceStopRef.current = false; // Reset bei jeder neuen Aufnahmerunde
       timerRef.current = window.setInterval(async () => {
         const lvl = mic.level();
         setLevel(lvl);
@@ -462,9 +469,11 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
           if (autoResumeTimerRef.current) { clearTimeout(autoResumeTimerRef.current); autoResumeTimerRef.current = null; }
           setPhase("recording");
           startLive();
-        } else if (ev === "stop" || ev === "discard") {
+        } else if (ev === "stop" || ev === "discard" || forceStopRef.current) {
+          const shouldSend = ev === "stop" || forceStopRef.current;
+          forceStopRef.current = false;
           stopTimer();
-          if (ev === "discard") {
+          if (!shouldSend) { // discard
             mic.cancel();
             void abortLive();
             void startFreihandRunde();
@@ -1045,12 +1054,28 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     useCallback(() => phaseRef.current, []),
     useCallback((text: string, bPhase: string) => {
       const p = phaseRef.current;
-      if (p !== "playing" && p !== "sending") return;
       const t = text.toLowerCase().replace(/[.,!?]/g, " ");
       // Stoppwoerter inkl. Hey-Jarvis-Varianten (events.jsonl 08:01, 12.12.2026)
       const istStop =
         /\b(stopp|stop|warte(\s+mal)?|hey\s+(jarvis|javis|jalbus|spock[yi]?|spocky)|ende|hier\s+ende|over)\b/.test(t) ||
         /^\s*(hey|ey)\b/.test(t);
+      // Phase "recording": Stoppwort abbricht Aufnahme, Endwort sendet sofort (Daniel 12.12.2026)
+      if (p === "recording") {
+        if (!istStop) return;
+        const istEndwort = /\b(ende|hier\s+ende)\b/.test(t) && !/\b(stopp|stop|warte|hey|over)\b/.test(t);
+        logEvent("interrupt", istEndwort ? "endwort_recording" : "stoppwort_recording", { text: text.slice(0, 80), phase: p, bPhase });
+        if (istEndwort) {
+          // Endwort: Aufnahme sofort senden (VAD-Loop prueft forceStopRef in <50ms)
+          forceStopRef.current = true;
+        } else {
+          // Stoppwort: Aufnahme verwerfen und Zuhoeren neu starten
+          cancelRecordingRef.current();
+          cancelTurn();
+          if (freihandRef.current) void startFreihandRunde();
+        }
+        return;
+      }
+      if (p !== "playing" && p !== "sending") return;
       if (!istStop) return;
       // Waehrend "sending": nur feuern wenn Text kurz (<=8 Woerter) ODER Stoppwort vorn.
       // Verhindert Fehlausloesungen wenn "Hey Jarvis" in einem langen Satz erwaehnt wird
