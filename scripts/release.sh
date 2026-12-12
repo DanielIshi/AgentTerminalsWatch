@@ -42,7 +42,7 @@ COMMIT="$(git rev-parse --short=7 HEAD)"
 VCODE="$(git rev-list --count HEAD)"
 echo "== Release $COMMIT (versionCode $VCODE) =="
 
-nice -n 19 ionice -c3 npx vitest run src
+nice -n 19 ionice -c3 npx vitest run src tests
 nice -n 19 ionice -c3 python3 -m pytest tests/test_make_ota.py -q
 
 if [ "$DO_WEB" = 1 ]; then

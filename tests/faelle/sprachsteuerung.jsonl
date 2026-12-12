@@ -1,0 +1,20 @@
+{"id":"sw-01","beschreibung":"Stoppwort während Wiedergabe → Abbrechen","text":"Stopp","phase":"playing","erwartet":"cancel"}
+{"id":"sw-02","beschreibung":"Hey allein am Anfang → Abbrechen bei playing","text":"Hey","phase":"playing","erwartet":"cancel"}
+{"id":"sw-03","beschreibung":"Warte mal während Wiedergabe → Abbrechen","text":"Warte mal bitte","phase":"playing","erwartet":"cancel"}
+{"id":"sw-04","beschreibung":"Ende während Aufnahme → sofort senden","text":"Ende","phase":"recording","erwartet":"force_send"}
+{"id":"sw-05","beschreibung":"Hier Ende während Aufnahme → sofort senden","text":"hier Ende","phase":"recording","erwartet":"force_send"}
+{"id":"sw-06","beschreibung":"Stopp während Aufnahme → nur Audio stoppen, Aufnahme bleibt","text":"Stopp","phase":"recording","erwartet":"stop_wiedergabe"}
+{"id":"sw-07","beschreibung":"Hey während Aufnahme → nur Audio stoppen","text":"Hey Spocky","phase":"recording","erwartet":"stop_wiedergabe"}
+{"id":"sw-08","beschreibung":"Stoppwort während Senden → nichts tun","text":"Stopp","phase":"sending","erwartet":"nichts"}
+{"id":"sw-09","beschreibung":"Stoppwort in idle → nichts tun","text":"Stopp","phase":"idle","erwartet":"nichts"}
+{"id":"sw-10","beschreibung":"Normaler Text → nichts tun","text":"Wie ist das Wetter heute","phase":"recording","erwartet":"nichts"}
+{"id":"sw-11","beschreibung":"Telegram-Ton: 'Vielen Dank.' → kein Stoppwort","text":"Vielen Dank.","phase":"recording","erwartet":"nichts"}
+{"id":"sw-12","beschreibung":"Telegram-Ton: 'Bis zum Nächsten Mal.' → kein Stoppwort","text":"Bis zum nächsten Mal.","phase":"recording","erwartet":"nichts"}
+{"id":"sw-13","beschreibung":"Ende mit Punkt → force_send (Satzzeichen ignoriert)","text":"Ende.","phase":"recording","erwartet":"force_send"}
+{"id":"sw-14","beschreibung":"Over während Wiedergabe → cancel","text":"Over","phase":"playing","erwartet":"cancel"}
+{"id":"sw-15","beschreibung":"Hey Jarvis während Wiedergabe → cancel","text":"Hey Jarvis","phase":"playing","erwartet":"cancel"}
+{"id":"sw-16","beschreibung":"Ende in idle → nichts tun","text":"Ende","phase":"idle","erwartet":"nichts"}
+{"id":"sw-17","beschreibung":"Stoppwort während listening → nichts tun","text":"Stopp","phase":"listening","erwartet":"nichts"}
+{"id":"sw-18","beschreibung":"Kombination Stopp+Ende: Stopp gewinnt → stop_wiedergabe","text":"Stopp Ende","phase":"recording","erwartet":"stop_wiedergabe"}
+{"id":"sw-19","beschreibung":"Hier Ende mit Komma → force_send","text":"Hier Ende, bitte","phase":"recording","erwartet":"force_send"}
+{"id":"sw-20","beschreibung":"Ey am Anfang → stop_wiedergabe bei recording","text":"Ey schon gut","phase":"recording","erwartet":"stop_wiedergabe"}
