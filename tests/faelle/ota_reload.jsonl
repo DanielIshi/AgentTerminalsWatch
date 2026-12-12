@@ -1,0 +1,9 @@
+{"id":"ota-01","beschreibung":"idle, kein Stream, keine Warteschlange → darf neu laden","phase":"idle","habeStream":false,"habeWarteschlange":false,"erwartet":true}
+{"id":"ota-02","beschreibung":"listening, kein Stream, keine Warteschlange → darf neu laden","phase":"listening","habeStream":false,"habeWarteschlange":false,"erwartet":true}
+{"id":"ota-03","beschreibung":"recording → darf nicht (Aufnahme läuft)","phase":"recording","habeStream":false,"habeWarteschlange":false,"erwartet":false}
+{"id":"ota-04","beschreibung":"sending → darf nicht (13:40:17 CET Belegfall: Request in Flug)","phase":"sending","habeStream":false,"habeWarteschlange":false,"erwartet":false}
+{"id":"ota-05","beschreibung":"playing → darf nicht (Wiedergabe läuft)","phase":"playing","habeStream":false,"habeWarteschlange":false,"erwartet":false}
+{"id":"ota-06","beschreibung":"idle, Stream offen → darf nicht","phase":"idle","habeStream":true,"habeWarteschlange":false,"erwartet":false}
+{"id":"ota-07","beschreibung":"idle, Warteschlange belegt → darf nicht","phase":"idle","habeStream":false,"habeWarteschlange":true,"erwartet":false}
+{"id":"ota-08","beschreibung":"listening, Stream offen → darf nicht","phase":"listening","habeStream":true,"habeWarteschlange":false,"erwartet":false}
+{"id":"ota-09","beschreibung":"Belegfall 13:40:17–13:40:21 CET: phase=sending + ota jetzt → Request verloren","phase":"sending","habeStream":true,"habeWarteschlange":false,"erwartet":false}

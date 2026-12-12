@@ -102,6 +102,10 @@ export function useOta(isBusy: () => boolean, logFn?: (mode: string, event: stri
       document.addEventListener("visibilitychange", onVis);
       void checkWeb();
       jetztRef.current = async () => {
+        // P1-Fix (12.12.2026): kein Reload waehrend einer laufenden Runde.
+        // Ist die App beschaeftigt, vertagen — der naechste checkWeb-Takt
+        // laedt neu, sobald kein Gespraech mehr laeuft.
+        if (busyRef.current()) return;
         try {
           const r = await fetch(`./version.json?t=${Date.now()}`, { cache: "no-store" });
           if (r.ok) {
@@ -155,12 +159,20 @@ export function useOta(isBusy: () => boolean, logFn?: (mode: string, event: stri
       logFn?.("ota", "jetzt", { laufend: APP_COMMIT });
       const r = await ctl.check();
       const pendingCommit = ctl.pending?.commit ?? "";
-      await ctl.activateIfAllowed({ backgrounded: true });
-      logFn?.("ota", "aktiviert", { result: r, pendingCommit });
+      // P1-Fix (12.12.2026): backgrounded:false statt true – respektiert isBusy().
+      // Ist die App beschaeftigt, vertagen: beim naechsten tick() wird das Bundle
+      // angewendet, wenn kein Gespraech mehr laeuft.
+      // Belegfall: 13:40:17–13:40:21 CET — ota jetzt waehrend sending → Request verloren.
+      const applied = await ctl.activateIfAllowed({ backgrounded: false });
+      logFn?.("ota", "aktiviert", { result: r, pendingCommit, applied });
       try {
-        localStorage.setItem("atw.ota.grund", pendingCommit && pendingCommit !== APP_COMMIT ? "installiert" : "aktuell");
+        localStorage.setItem("atw.ota.grund", applied ? "installiert" : "aktuell");
       } catch { /* noop */ }
-      window.location.reload(); // immer neu laden: neues Bundle oder sowieso aktuell
+      // Nur neu laden, wenn tatsaechlich ein neues Bundle angewendet wurde.
+      // Falls !applied: beim naechsten tick() oder Rueckkehr in den Vordergrund.
+      if (applied) {
+        window.location.reload();
+      }
     };
     const iv = window.setInterval(() => void tick(), otaConfig.intervalMs);
     return () => {
