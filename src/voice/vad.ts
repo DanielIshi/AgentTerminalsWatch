@@ -37,7 +37,7 @@ export interface VadConfig {
 export const DEFAULT_VAD: VadConfig = {
   minThreshold: 0.015,
   noiseFactor: 3,
-  minSpeechMs: 150,
+  minSpeechMs: 350,  // 12.12.2026: Telegram-Benachrichtigung (~200ms) triggert keine Aufnahme
   silenceMs: 2400,
   idleTimeoutMs: 20000,
   maxMs: 60000,

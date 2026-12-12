@@ -131,3 +131,17 @@ collected 0 items
     Verworfen: Event `stt/verworfen` mit Grund geloggt, kein Rückfrage-Text an Daniel.
     Kalibrierung 12.12.: Stille-Halluzinationen ("Vielen Dank.", VAD=0,05) werden blockiert;
     klare Daniel-Sprache (Score ≥ 0,83) passiert; Mischsegmente (Score ~0,77 = unklar) passieren.
+
+21. **Zwei-Modi-Design – ZUHÖREN / SPRECHEN (Daniel-Direktive 12.12.2026, 14:09 + 14:13):**
+    Aus Nutzersicht gibt es nur zwei Modi:
+    (A) ZUHÖREN – Mikrofon offen, App nimmt Sprache entgegen (intern: idle/listening/recording/sending)
+    (B) SPRECHEN – App liest TTS vor (intern: playing). Stoppwort/Wake-Word unterbricht sofort.
+    Nach dem Vorlesen: automatisch zurück zu ZUHÖREN (Freihand-Neustart, kein Tippen).
+    Kein Pegel-Interrupt: Reihenfolge ist Ton → VAD → Transkript → erst bei erkanntem Wort Aktion.
+    Lautstärke/Geräusch/Benachrichtigungston dürfen keinen Moduswechsel auslösen.
+    Implementierungsdetails (12.12.2026):
+    - SPRACHE/app.py: erzwinge=(phase=="playing") → VAD-Gate bypassed, Stoppwort kommt durch bei anteil=0.
+    - wakeword/browser.ts: echoCancellation=true → TTS-Echo triggert Wakeword-Detector nicht mehr.
+    - vad.ts: minSpeechMs=350ms (war 150) → Telegram-Benachrichtigungston (<200ms) = keine Aufnahme.
+    - VoiceScreen.tsx: Stoppwort-Guard in sending-Phase: nur feuern wenn Stoppwort in ersten 3 Wörtern
+      oder Text ≤8 Wörter. Verhindert „Hey Jarvis" in erklärenden Sätzen als falschen Interrupt.

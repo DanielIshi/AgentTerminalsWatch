@@ -44,7 +44,7 @@ export function loadWakePipeline(): Promise<WakePipeline> {
 export const browserWakeMic: WakeMicSource = {
   async start(onSamples) {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error("Mikrofon nicht verfuegbar (getUserMedia fehlt im WebView)");
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true } });
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     const ctx = new AudioContext();
     let node: AudioWorkletNode | null = null;
     const frei = () => {

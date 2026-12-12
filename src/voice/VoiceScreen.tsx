@@ -1052,6 +1052,19 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
         /\b(stopp|stop|warte(\s+mal)?|hey\s+(jarvis|javis|jalbus|spock[yi]?|spocky)|ende|hier\s+ende|over)\b/.test(t) ||
         /^\s*(hey|ey)\b/.test(t);
       if (!istStop) return;
+      // Waehrend "sending": nur feuern wenn Text kurz (<=8 Woerter) ODER Stoppwort vorn.
+      // Verhindert Fehlausloesungen wenn "Hey Jarvis" in einem langen Satz erwaehnt wird
+      // (Befund 13:12:50 UTC, 12.12.2026: "ich will dann auch mal zwischendurch Hey Jarvis sagen").
+      if (p === "sending") {
+        const woerter = t.trim().split(/\s+/);
+        if (woerter.length > 8) {
+          const vorn = woerter.slice(0, 3).join(" ");
+          const hatStopVorn =
+            /\b(stopp|stop|warte(\s+mal)?|hey\s+(jarvis|javis|jalbus|spock[yi]?|spocky)|ende|hier\s+ende|over)\b/.test(vorn) ||
+            /^\s*(hey|ey)\b/.test(vorn);
+          if (!hatStopVorn) return;
+        }
+      }
       logEvent("interrupt", "stoppwort", { text: text.slice(0, 80), phase: p, bPhase });
       interruptCleanupRef.current?.();
       interruptCleanupRef.current = null;
