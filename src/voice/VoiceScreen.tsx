@@ -1472,14 +1472,16 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   const spricht = phase === "playing" || externalSpeaking;
   // "aus" (Hört nicht zu) nur, wenn weder Freihand noch Wachwort aktiv ist (Befund 4, 12.12.2026)
   const wachwortHoert = settings.micMode === "wachwort" && (wakeState === "lauscht" || wakeState === "startet");
-  const uiState: OrbState = spricht ? "spricht" : phase === "sending" ? "denkt" : (freihandAktiv || wachwortHoert || phase !== "idle") ? "hoert" : "aus";
+  // Zwei-Modi-Design (Daniel-Direktive 12.12.2026, 14:09): nur ZUHOEREN (hoert) und SPRECHEN (spricht).
+  // "sending" und alle anderen Nicht-Playing-Zustaende zeigen ZUHOEREN (teal), kein Zwischenzustand.
+  const uiState: OrbState = spricht ? "spricht" : (freihandAktiv || wachwortHoert || phase !== "idle") ? "hoert" : "aus";
   const orbLevel = spricht ? (externalSpeaking ? externalLevel : outLevel) : level;
-  const statusText = { aus: "Hört zu (wartet auf Antwort)", hoert: phase === "recording" ? "Ich höre dich …" : "Hört zu", denkt: "Denkt nach …", spricht: "Spricht" }[uiState];
+  const statusText = { aus: "Zuhören", hoert: phase === "sending" ? "Zuhören …" : phase === "recording" ? "Ich höre dich …" : "Zuhören", denkt: "Zuhören …", spricht: "Spreche …" }[uiState];
   const manuellOderWachwort = settings.micMode !== "freihand";
   const orbLabel = {
     aus: settings.micAus ? "Mikro ist aus" : manuellOderWachwort ? "Tippen: aufnehmen · Halten: sprechen" : "Tippen: Freihand an · Halten: sprechen",
     hoert: freihandAktiv ? "Tippen: Freihand aus" : manuellOderWachwort ? "Tippen: senden" : "Loslassen zum Senden",
-    denkt: "Tippen: abbrechen",
+    denkt: "Tippen: abbrechen",  // Fallback; uiState erreicht denkt nicht mehr
     spricht: "Tippen: stoppen",
   }[uiState];
   const micLage = { mode: settings.micMode, micAus: settings.micAus, wake: wakeState, freihandAktiv, phase, lauschtBeimSprechen };
