@@ -16,7 +16,7 @@ export type OrbPhase = "idle" | "listening" | "recording" | "sending" | "playing
 /** Genau vier Zustaende, per Farbe, Label und Animation unterscheidbar. */
 export type OrbState = "aus" | "hoert" | "denkt" | "spricht";
 
-const HUE: Record<OrbState, number> = { aus: 210, hoert: 145, denkt: 215, spricht: 268 };
+const HUE: Record<OrbState, number> = { aus: 210, hoert: 120, denkt: 215, spricht: 268 };
 const DOTS = 620;
 
 interface Pt { x: number; y: number; z: number }

@@ -23,6 +23,7 @@ import { AudioQueue, type AudioChunk } from "./audioQueue";
 import type { OrbState } from "../home/Orb";
 import { defaultBaseUrl, loadSettings, saveSettings, type MicMode, type VoiceMode, type VoiceSettings } from "./settings";
 import { createVad, DEFAULT_VAD } from "./vad";
+import { entscheideStoppwort } from "./stoppwort";
 import { beimTippen } from "./tippen";
 import { wachwortSoll } from "./micMode";
 import { useBlackbox } from "./useBlackbox";
@@ -932,11 +933,18 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     // danach hoert die App wieder zu (in orbUp).
     const spricht = phaseRef.current === "playing" || extSpeakRef.current;
     const denkt = phaseRef.current === "sending";
-    if (spricht || denkt) {
-      pressCtx.current = spricht ? "speaking" : "thinking";
+    if (spricht) {
+      // Vorlesen laeuft: Tipp stoppt die Wiedergabe
+      pressCtx.current = "speaking";
       haptic();
-      if (spricht) stopPlayback();
-      else cancelTurn();
+      stopPlayback();
+      return;
+    }
+    if (denkt) {
+      // Warten auf Antwort (sending): Tipp tut NICHTS.
+      // Die Antwort soll trotzdem ankommen und vorgelesen werden.
+      // Daniel 12.12.2026: "dann darf die App nicht aufhoeren wiederzugeben"
+      pressCtx.current = "normal";
       return;
     }
     pressCtx.current = "normal";
@@ -1053,47 +1061,39 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     client,
     useCallback(() => phaseRef.current, []),
     useCallback((text: string, bPhase: string) => {
+      // Reine Entscheidungslogik in stoppwort.ts (testbar ohne React).
+      // Regel (Daniel 12.12.2026, PERMANENT):
+      //   Daniels Aufnahme wird NIE verworfen.
+      //   Ein Stoppwort stoppt nur die laufende WIEDERGABE.
+      //   "Ende"/"hier Ende" bedeutet immer SENDEN, nie abbrechen.
+      //   Ohne laufende Wiedergabe ist ein Stoppwort normaler Text.
       const p = phaseRef.current;
-      const t = text.toLowerCase().replace(/[.,!?]/g, " ");
-      // Stoppwoerter inkl. Hey-Jarvis-Varianten (events.jsonl 08:01, 12.12.2026)
-      const istStop =
-        /\b(stopp|stop|warte(\s+mal)?|hey\s+(jarvis|javis|jalbus|spock[yi]?|spocky)|ende|hier\s+ende|over)\b/.test(t) ||
-        /^\s*(hey|ey)\b/.test(t);
-      // Phase "recording": Stoppwort abbricht Aufnahme, Endwort sendet sofort (Daniel 12.12.2026)
-      if (p === "recording") {
-        if (!istStop) return;
-        const istEndwort = /\b(ende|hier\s+ende)\b/.test(t) && !/\b(stopp|stop|warte|hey|over)\b/.test(t);
-        logEvent("interrupt", istEndwort ? "endwort_recording" : "stoppwort_recording", { text: text.slice(0, 80), phase: p, bPhase });
-        if (istEndwort) {
-          // Endwort: Aufnahme sofort senden (VAD-Loop prueft forceStopRef in <50ms)
-          forceStopRef.current = true;
-        } else {
-          // Stoppwort: Aufnahme verwerfen und Zuhoeren neu starten
-          cancelRecordingRef.current();
-          cancelTurn();
-          if (freihandRef.current) void startFreihandRunde();
-        }
+      const aktion = entscheideStoppwort(text, p);
+      if (aktion === "nichts") return;
+
+      if (aktion === "force_send") {
+        // Endwort: TTS stoppen und Aufnahme sofort senden
+        audioRef.current?.pause();
+        queueRef.current?.stop();
+        logEvent("interrupt", "endwort_recording", { text: text.slice(0, 80), phase: p, bPhase });
+        forceStopRef.current = true;
         return;
       }
-      if (p !== "playing" && p !== "sending") return;
-      if (!istStop) return;
-      // Waehrend "sending": nur feuern wenn Text kurz (<=8 Woerter) ODER Stoppwort vorn.
-      // Verhindert Fehlausloesungen wenn "Hey Jarvis" in einem langen Satz erwaehnt wird
-      // (Befund 13:12:50 UTC, 12.12.2026: "ich will dann auch mal zwischendurch Hey Jarvis sagen").
-      if (p === "sending") {
-        const woerter = t.trim().split(/\s+/);
-        if (woerter.length > 8) {
-          const vorn = woerter.slice(0, 3).join(" ");
-          const hatStopVorn =
-            /\b(stopp|stop|warte(\s+mal)?|hey\s+(jarvis|javis|jalbus|spock[yi]?|spocky)|ende|hier\s+ende|over)\b/.test(vorn) ||
-            /^\s*(hey|ey)\b/.test(vorn);
-          if (!hatStopVorn) return;
-        }
+
+      if (aktion === "stop_wiedergabe") {
+        // Stoppwort waehrend Aufnahme: TTS stoppen, Aufnahme laeuft weiter -> VAD sendet normal
+        audioRef.current?.pause();
+        queueRef.current?.stop();
+        logEvent("interrupt", "stoppwort_recording", { text: text.slice(0, 80), phase: p, bPhase });
+        // cancelRecordingRef wird NICHT aufgerufen; Aufnahme bleibt erhalten
+        return;
       }
+
+      // aktion === "cancel": phase=playing -> TTS stoppen und Turn abbrechen
       logEvent("interrupt", "stoppwort", { text: text.slice(0, 80), phase: p, bPhase });
       interruptCleanupRef.current?.();
       interruptCleanupRef.current = null;
-      if (p === "playing") stopPlayback(false);
+      stopPlayback(false);
       cancelTurn();
       if (freihandRef.current) void startFreihandRunde();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1499,7 +1499,8 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   const wachwortHoert = settings.micMode === "wachwort" && (wakeState === "lauscht" || wakeState === "startet");
   // Zwei-Modi-Design (Daniel-Direktive 12.12.2026, 14:09): nur ZUHOEREN (hoert) und SPRECHEN (spricht).
   // "sending" und alle anderen Nicht-Playing-Zustaende zeigen ZUHOEREN (teal), kein Zwischenzustand.
-  const uiState: OrbState = spricht ? "spricht" : (freihandAktiv || wachwortHoert || phase !== "idle") ? "hoert" : "aus";
+  // sending (Warten auf Antwort) = lila wie spricht; Gruenstatus nur wenn Mikro wirklich aufnimmt
+  const uiState: OrbState = (spricht || phase === "sending") ? "spricht" : (freihandAktiv || wachwortHoert || phase !== "idle") ? "hoert" : "aus";
   const orbLevel = spricht ? (externalSpeaking ? externalLevel : outLevel) : level;
   const statusText = { aus: "Zuhören", hoert: phase === "sending" ? "Zuhören …" : phase === "recording" ? "Ich höre dich …" : "Zuhören", denkt: "Zuhören …", spricht: "Spreche …" }[uiState];
   const manuellOderWachwort = settings.micMode !== "freihand";

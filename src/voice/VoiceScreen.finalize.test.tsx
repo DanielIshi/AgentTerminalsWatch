@@ -39,10 +39,13 @@ it("zeigt Verarbeitung waehrend Aufnahme finalisiert und misst ab Aufnahme-Ende"
   await act(async () => { resolveStop(new Blob(["audio"])); });
   expect(f.runTurn).toHaveBeenCalledWith(expect.objectContaining({ startedAtMs: 1500 }));
 });
-it("Abbrechen waehrend Finalisierung sendet spaeter keinen alten Auftrag", async () => {
+it("Orb waehrend Finalisierung: kein Abbruch, Turn laeuft durch (Daniel 12.12.2026)", async () => {
+  // Neue Regel: Orb waehrend sending tut NICHTS, damit die Antwort ankommt.
+  // Daniel: "dann darf die App nicht aufhoeren wiederzugeben".
+  // Die lila Farbe waehrend sending signalisiert "Antwort kommt" und verhindert Fehltippen.
   const orb = await endRecording();
   await act(async () => { fireEvent.pointerDown(orb, { pointerId: 2 }); });
   await act(async () => { resolveStop(new Blob(["audio"])); });
-  expect(f.runTurn).not.toHaveBeenCalled();
-  expect(screen.getByTestId("phase").textContent).toBe("idle");
+  // Turn laeuft weiter -- Orb-Tipp waehrend sending ist ein No-Op
+  expect(f.runTurn).toHaveBeenCalledWith(expect.objectContaining({ startedAtMs: 1500 }));
 });
