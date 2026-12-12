@@ -16,23 +16,27 @@ import { useEffect, useRef } from "react";
 
 /** Minimales Interface: nur postBlackbox wird benutzt. */
 export interface BlackboxClient {
-  postBlackbox?: (chunk: Blob, phase: string) => Promise<void>;
+  postBlackbox?: (chunk: Blob, phase: string) => Promise<{ text: string } | void>;
   logEvent?: (event: string, data: Record<string, unknown>) => void;
 }
 
-/** Chunk-Länge in Millisekunden */
+/** Chunk-Länge in Millisekunden (normal / waehrend Wiedergabe kurz fuer schnelle Stoppwort-Erkennung) */
 const CHUNK_MS = 10_000;
+const CHUNK_MS_PLAYING = 3_000;
 
 export function useBlackbox(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   client: any,
   getPhase: () => string,
+  onText?: (text: string, phase: string) => void,
 ): void {
   const recRef = useRef<MediaRecorder | null>(null);
   const clientRef = useRef(client);
   clientRef.current = client;
   const getPhaseRef = useRef(getPhase);
   getPhaseRef.current = getPhase;
+  const onTextRef = useRef(onText);
+  onTextRef.current = onText;
   const streamRef = useRef<MediaStream | null>(null);
 
   useEffect(() => {
@@ -78,12 +82,15 @@ export function useBlackbox(
       }
       recRef.current = rec;
 
-      rec.ondataavailable = (e) => {
+      rec.ondataavailable = async (e) => {
         if (!alive) return;
         if (e.data.size > 100) {
           const blob = new Blob([e.data], { type: rec.mimeType || mimeType || "audio/webm" });
           const phase = getPhaseRef.current();
-          void (clientRef.current as BlackboxClient)?.postBlackbox?.(blob, phase);
+          const result = await (clientRef.current as BlackboxClient)?.postBlackbox?.(blob, phase);
+          if (result?.text && onTextRef.current) {
+            onTextRef.current(result.text, phase);
+          }
         }
         // Nach stop() + ondataavailable nächsten Chunk starten
         if (alive) {
@@ -101,6 +108,8 @@ export function useBlackbox(
 
       rec.start(); // KEIN timeslice – kompletter Blob beim stop()
       // Nach CHUNK_MS stoppen → ondataavailable feuert und startet den nächsten Chunk
+      const phase = getPhaseRef.current();
+      const chunkDauer = phase === "playing" ? CHUNK_MS_PLAYING : CHUNK_MS;
       timer = setTimeout(() => {
         if (alive && rec.state === "recording") {
           try {
@@ -109,7 +118,7 @@ export function useBlackbox(
             logFehler("rec.stop() gescheitert", err);
           }
         }
-      }, CHUNK_MS);
+      }, chunkDauer);
     };
 
     const start = async () => {

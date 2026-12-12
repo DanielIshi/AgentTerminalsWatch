@@ -86,7 +86,10 @@ export function useOta(isBusy: () => boolean, logFn?: (mode: string, event: stri
           }
           laufzeit.ota = "web-update-ready";
           setStatus({ native: false, last: "update-ready", pending: remote });
-          if (!busyRef.current()) window.location.reload();
+          if (!busyRef.current()) {
+            try { localStorage.setItem("atw.ota.grund", "installiert"); } catch { /* noop */ }
+            window.location.reload();
+          }
         } catch {
           /* offline / temporaerer Fehler: naechster Takt prueft erneut */
         } finally {
@@ -98,7 +101,22 @@ export function useOta(isBusy: () => boolean, logFn?: (mode: string, event: stri
       };
       document.addEventListener("visibilitychange", onVis);
       void checkWeb();
-      jetztRef.current = async () => window.location.reload();
+      jetztRef.current = async () => {
+        try {
+          const r = await fetch(`./version.json?t=${Date.now()}`, { cache: "no-store" });
+          if (r.ok) {
+            const data = await r.json() as { commit?: string };
+            const remote = typeof data?.commit === "string" ? data.commit.trim() : "";
+            const grund = remote && remote !== APP_COMMIT ? "installiert" : "aktuell";
+            try { localStorage.setItem("atw.ota.grund", grund); } catch { /* noop */ }
+          } else {
+            try { localStorage.setItem("atw.ota.grund", `fehler:HTTP ${r.status}`); } catch { /* noop */ }
+          }
+        } catch (e) {
+          try { localStorage.setItem("atw.ota.grund", `fehler:${String(e).slice(0, 40)}`); } catch { /* noop */ }
+        }
+        window.location.reload();
+      };
       // Auch wartende Updates erneut bestaetigen: der Server kann inzwischen
       // zurueckgerollt oder offline sein. Ein Abruf zur Zeit verhindert Rennen.
       const iv = window.setInterval(() => void checkWeb(), otaConfig.intervalMs);
@@ -139,6 +157,9 @@ export function useOta(isBusy: () => boolean, logFn?: (mode: string, event: stri
       const pendingCommit = ctl.pending?.commit ?? "";
       await ctl.activateIfAllowed({ backgrounded: true });
       logFn?.("ota", "aktiviert", { result: r, pendingCommit });
+      try {
+        localStorage.setItem("atw.ota.grund", pendingCommit && pendingCommit !== APP_COMMIT ? "installiert" : "aktuell");
+      } catch { /* noop */ }
       window.location.reload(); // immer neu laden: neues Bundle oder sowieso aktuell
     };
     const iv = window.setInterval(() => void tick(), otaConfig.intervalMs);

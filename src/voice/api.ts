@@ -302,19 +302,24 @@ export function createSpracheClient(
   }
 
 
-  /** Sendet einen Blackbox-Chunk (WebM-Blob) an SPRACHE. Fire-and-forget. */
-  async function postBlackbox(chunk: Blob, phase: string): Promise<void> {
+  /** Sendet einen Blackbox-Chunk (WebM-Blob) an SPRACHE. Gibt den transkribierten Text zurueck (Best-Effort). */
+  async function postBlackbox(chunk: Blob, phase: string): Promise<{ text: string }> {
     try {
       const base = normalizeBaseUrl(getConfig().baseUrl);
       const t = token ?? (await login());
-      await fetchFn(tag(`${base}/api/sprache/blackbox?phase=${encodeURIComponent(phase)}`), {
+      const r = await fetchFn(tag(`${base}/api/sprache/blackbox?phase=${encodeURIComponent(phase)}`), {
         method: "POST",
         headers: { Authorization: `Bearer ${t}`, "Content-Type": chunk.type || "audio/webm" },
         body: chunk,
       });
+      if (r.ok) {
+        const j = await r.json().catch(() => ({})) as { text?: string };
+        return { text: j.text ?? "" };
+      }
     } catch {
       // Blackbox ist Best-Effort
     }
+    return { text: "" };
   }
 
   /** Schickt gebündelte App-Ereignisse an SPRACHE (/api/sprache/events). Fire-and-forget. */

@@ -25,6 +25,7 @@ import { defaultBaseUrl, loadSettings, saveSettings, type MicMode, type VoiceMod
 import { createVad, DEFAULT_VAD } from "./vad";
 import { beimTippen } from "./tippen";
 import { wachwortSoll } from "./micMode";
+import { useBlackbox } from "./useBlackbox";
 import { MicModeBar } from "./MicModeBar";
 import { createBrowserWakeController } from "./wakeword/browser";
 import type { WakeController, WakeState } from "./wakeword/controller";
@@ -549,12 +550,10 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
             const einLaut = spricht && lvl > schwelle * INTERRUPT_BOOST;
             if (zweiImFenster || einLaut) {
               const grund = zweiImFenster ? "2_im_fenster" : "1_laut";
-              logEvent("interrupt", "entscheidung", { lvl, schwelle, median, frames: ueberSchwelleTs.length, grund, aktion: "unterbrechen" });
-              stoppe();
-              stopPlayback(true); // Reste speichern: Wiedergabe bei Stille fortsetzen (Daniel 11.12.2026)
-              cancelTurn();
-              if (freihandRef.current)
-                void startFreihandRunde({ rauschen: lvl });
+              // Pegel-Interrupt waehrend playing: NUR protokollieren, nicht stoppen.
+              // Stoppwort aus der Blackbox unterbricht (P1, Daniel 12.12.2026, 07:59).
+              // Zu viele Fehlausloesungen durch Baulaerm (Befund 3).
+              logEvent("interrupt", "entscheidung", { lvl, schwelle, median, frames: ueberSchwelleTs.length, grund, aktion: "nur_log_stoppwort_wacht" });
             }
           }, FRAME_MS);
         } catch (_e) {
@@ -1039,6 +1038,30 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     await startFreihandRunde();
   };
 
+  // Blackbox: kontinuierliche Hintergrundaufnahme + Stoppwort-Erkennung (P1, 12.12.2026)
+  // useBlackbox aus Root.tsx hierher verschoben, damit Stoppwort direkt interruptieren kann.
+  useBlackbox(
+    client,
+    useCallback(() => phaseRef.current, []),
+    useCallback((text: string, bPhase: string) => {
+      const p = phaseRef.current;
+      if (p !== "playing" && p !== "sending") return;
+      const t = text.toLowerCase().replace(/[.,!?]/g, " ");
+      // Stoppwoerter inkl. Hey-Jarvis-Varianten (events.jsonl 08:01, 12.12.2026)
+      const istStop =
+        /\b(stopp|stop|warte(\s+mal)?|hey\s+(jarvis|javis|jalbus|spock[yi]?|spocky)|ende|hier\s+ende|over)\b/.test(t) ||
+        /^\s*(hey|ey)\b/.test(t);
+      if (!istStop) return;
+      logEvent("interrupt", "stoppwort", { text: text.slice(0, 80), phase: p, bPhase });
+      interruptCleanupRef.current?.();
+      interruptCleanupRef.current = null;
+      if (p === "playing") stopPlayback(false);
+      cancelTurn();
+      if (freihandRef.current) void startFreihandRunde();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []),
+  );
+
   // Freihand ist der STANDARD: nach Start, Anmeldung und OTA-Neustart hoert die App von selbst zu.
   // "hoert nicht zu" gilt nur nach ausdruecklichem Tipp (diese Sitzung) oder wenn es in den
   // Einstellungen dauerhaft abgeschaltet ist. Nur in der App (im Browser braucht das Mikrofon eine Geste).
@@ -1434,9 +1457,11 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
 
   // Genau vier Zustaende: aus, hoert, denkt, spricht.
   const spricht = phase === "playing" || externalSpeaking;
-  const uiState: OrbState = spricht ? "spricht" : phase === "sending" ? "denkt" : freihandAktiv || phase !== "idle" ? "hoert" : "aus";
+  // "aus" (Hört nicht zu) nur, wenn weder Freihand noch Wachwort aktiv ist (Befund 4, 12.12.2026)
+  const wachwortHoert = settings.micMode === "wachwort" && (wakeState === "lauscht" || wakeState === "startet");
+  const uiState: OrbState = spricht ? "spricht" : phase === "sending" ? "denkt" : (freihandAktiv || wachwortHoert || phase !== "idle") ? "hoert" : "aus";
   const orbLevel = spricht ? (externalSpeaking ? externalLevel : outLevel) : level;
-  const statusText = { aus: "Hört nicht zu", hoert: phase === "recording" ? "Ich höre dich …" : "Hört zu", denkt: "Denkt nach …", spricht: "Spricht" }[uiState];
+  const statusText = { aus: "Hört zu (wartet auf Antwort)", hoert: phase === "recording" ? "Ich höre dich …" : "Hört zu", denkt: "Denkt nach …", spricht: "Spricht" }[uiState];
   const manuellOderWachwort = settings.micMode !== "freihand";
   const orbLabel = {
     aus: settings.micAus ? "Mikro ist aus" : manuellOderWachwort ? "Tippen: aufnehmen · Halten: sprechen" : "Tippen: Freihand an · Halten: sprechen",

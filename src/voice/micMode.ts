@@ -23,8 +23,8 @@ export function wachwortSoll(l: { mode: MicMode; micAus: boolean; loaded: boolea
   if (l.phase === "recording") return false; // Mikrofon waere besetzt
   // Wachwort-Modus: immer (ausser Freihand aktiv – separater Interrupt-Hoerer)
   if (l.mode === "wachwort" && !l.freihandAktiv) return true;
-  // Freihand waehrend playing: "Hey Jarvis" als Unterbrechungs-Trigger
-  if (l.freihandAktiv && l.phase === "playing") return true;
+  // Freihand waehrend playing/sending: "Hey Jarvis" als Unterbrechungs-Trigger
+  if (l.freihandAktiv && (l.phase === "playing" || l.phase === "sending")) return true;
   return false;
 }
 

@@ -78,8 +78,7 @@ export default function Root() {
   const client = useSpracheClient();
   const clientRef = useRef(client);
   clientRef.current = client;
-  // Blackbox: kontinuierlicher Hintergrund-Recorder (Daniel 11.12.2026)
-  useBlackbox(client, useCallback(() => voiceRef.current.phase, []));
+  // useBlackbox ist in VoiceScreen.tsx (mit Stoppwort-Erkennung P1, 12.12.2026)
   const [vorlesen, setVorlesen] = useState(readVorlesen);
   const vorlesenRef = useRef(vorlesen);
   vorlesenRef.current = vorlesen;
@@ -145,18 +144,31 @@ export default function Root() {
   const [ttsLevel, setTtsLevel] = useState(0);
   const [toast, setToast] = useState("");
 
-  // "Update geladen": nach einem OTA-Wechsel kurz anzeigen, welcher Stand jetzt laeuft.
+  // OTA-Toast: "Update installiert" oder "Schon aktuell" (Daniel 12.12.2026)
   useEffect(() => {
     let last: string | null = null;
+    let grund: string | null = null;
     try {
       last = localStorage.getItem("atw.lastCommit");
+      grund = localStorage.getItem("atw.ota.grund");
       localStorage.setItem("atw.lastCommit", APP_COMMIT);
+      localStorage.removeItem("atw.ota.grund");
     } catch {
       /* ohne Speicher kein Hinweis */
     }
-    if (last && last !== APP_COMMIT) {
-      setToast(`Update geladen (build ${APP_COMMIT})`);
-      const t = window.setTimeout(() => setToast(""), 4500);
+    if (grund === "installiert" || (last && last !== APP_COMMIT)) {
+      setToast(`✓ Update installiert – Version ${APP_COMMIT}`);
+      const t = window.setTimeout(() => setToast(""), 5000);
+      return () => window.clearTimeout(t);
+    }
+    if (grund === "aktuell") {
+      setToast(`ℹ Schon aktuell – Version ${APP_COMMIT}`);
+      const t = window.setTimeout(() => setToast(""), 5000);
+      return () => window.clearTimeout(t);
+    }
+    if (grund?.startsWith("fehler:")) {
+      setToast(`⚠ Update fehlgeschlagen: ${grund.slice(7)}`);
+      const t = window.setTimeout(() => setToast(""), 5000);
       return () => window.clearTimeout(t);
     }
   }, []);
@@ -253,7 +265,7 @@ export default function Root() {
           <section className="ov" aria-label={view.id === "url" ? view.title : view.id}>
             {view.id === "agents" && <div className="ov-body ov-dark"><App /></div>}
             {view.id === "gespraech" && <div className="ov-body"><ChatView client={client} feed={feed} agent={voice.agent} onAntwort={(t) => vorleser.enqueue(t)} onPlay={playText} playingText={playingText} /></div>}
-            {view.id === "info" && <Info hintergrund={hintergrund} onHintergrund={setHintergrund} ota={ota} vorlesen={vorlesen} vorleseFehler={vorleseFehler} audioInfo={audioInfo} />}
+            {view.id === "info" && <Info hintergrund={hintergrund} onHintergrund={setHintergrund} ota={ota} vorlesen={vorlesen} vorleseFehler={vorleseFehler} audioInfo={audioInfo} onJetzt={() => navigate("home")} />}
             {view.id === "url" && <UrlView title={view.title} urls={view.urls} />}
             <MiniOrb v={voice} onTap={() => setView({ id: "home" })} />
           </section>
@@ -301,7 +313,7 @@ function MiniOrb({ v, onTap }: { v: VoiceState; onTap: () => void }) {
   );
 }
 
-function Info({ ota, vorlesen, vorleseFehler, audioInfo, hintergrund, onHintergrund }: { ota: ReturnType<typeof useOta>; vorlesen: boolean; vorleseFehler: string; audioInfo: string; hintergrund: boolean; onHintergrund: (an: boolean) => void }) {
+function Info({ ota, vorlesen, vorleseFehler, audioInfo, hintergrund, onHintergrund, onJetzt }: { ota: ReturnType<typeof useOta>; vorlesen: boolean; vorleseFehler: string; audioInfo: string; hintergrund: boolean; onHintergrund: (an: boolean) => void; onJetzt?: () => void }) {
   return (
     <div className="ov-body ov-text">
       <h2>Info</h2>
@@ -318,7 +330,7 @@ function Info({ ota, vorlesen, vorleseFehler, audioInfo, hintergrund, onHintergr
         <dt>Audio</dt><dd>{audioInfo || "—"}</dd>
         <dt>Hülle</dt><dd>{ota.native ? "App (Live-Update aktiv)" : "Browser"}</dd>
         {ota.native && <><dt>Live-Update</dt><dd>{ota.last || "—"}{ota.pending ? ` (geladen: ${ota.pending})` : ""}</dd></>}
-        <dt>Version</dt><dd>{ota.laufend}{ota.pending ? ` → ${ota.pending} bereit` : ""} <button type="button" onClick={() => void ota.jetzt()}>Jetzt aktualisieren</button></dd>
+        <dt>Version</dt><dd>{ota.laufend}{ota.pending ? ` → ${ota.pending} bereit` : ""} <button type="button" onClick={() => { onJetzt?.(); void ota.jetzt(); }}>Jetzt aktualisieren</button></dd>
       </dl>
     </div>
   );
