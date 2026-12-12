@@ -117,3 +117,17 @@ collected 0 items
     tts_filter() in SPRACHE/app.py:1258 ueberspringt Absaetze mit mehr als 40 Prozent Thai-Zeichen.
     Beleg: alle 11 Tests gruen. pytest tests/test_tts_filter.py plus test_dauer_feed.py::test_thai_*.
     Test-Fall gemischter Text Thai+Deutsch: nur der deutsche Teil kommt zurueck.
+
+19. **Sprecher-Label (12.12.2026):** Jedes Blackbox-STT-Stück erhält im Event-Log die Felder
+    `sprecher` (`daniel`|`andere`|`unklar`) und `sprecher_score` (Kosinus-Ähnlichkeit 0–1).
+    Grundlage: resemblyzer GE2E-Profil, erstellt aus 73 Daniel-Segmenten vom 12.12.2026.
+    Reine Kennzeichnung — kein automatisches Filtern durch dieses Label allein.
+
+20. **Sprach-Gate vor Agent-Weiterleitung (12.12.2026):** Bevor ein STT-Text als
+    `Daniel [ATW:AGENT]:` an einen Agenten geht, drei automatische Prüfungen im SPRACHE-Backend:
+    (1) VAD-Sprachanteil ≥ 25 % und mittlere Silero-VAD-Prob ≥ 0,35 → sonst `kein_sprachanteil`
+    (2) Sprecher-Score > 0,65 (nicht `andere`) → sonst `fremde_stimme`
+    (3) Text-Plausibilität (Wortlänge, Einzelbuchstaben, Wiederholungen) → sonst `wortsalat`
+    Verworfen: Event `stt/verworfen` mit Grund geloggt, kein Rückfrage-Text an Daniel.
+    Kalibrierung 12.12.: Stille-Halluzinationen ("Vielen Dank.", VAD=0,05) werden blockiert;
+    klare Daniel-Sprache (Score ≥ 0,83) passiert; Mischsegmente (Score ~0,77 = unklar) passieren.
