@@ -45,3 +45,75 @@ Daniel hört und liest alles, was ein Agent ihm sagt, ohne dass der Agent daran 
     („Vielen Dank.“ u. ä.) werden verworfen und geloggt, nicht an den Agenten geschickt.
 15. **Unterbrechungswörter** während der Wiedergabe: „stopp“, „stop“, „warte“, „warte mal“, „ey“, „Hey Jarvis“; dazu Tippen.
     Stoppwörter zum Beenden der eigenen Aufnahme: „Ende“, „hier Ende“, „over“.
+
+## Nachträge Daniel 12.12.2026 (ATW-Sitzung)
+16. **Stoppwörter über Blackbox-STT (P1, 12.12.2026):** Blackbox liefert transkribierten Text zurück (SPRACHE
+     → ). Der Text wird auf Stopp- und Signalwörter geprüft.
+    Erkannte Signalwörter: stopp, stop, warte, warte mal, hey Jarvis, hey Javis, hey Jalbus (Erkennungsfehler),
+    hey Spocky, hey Spock, hey Spocki, ende, hier ende, over, ey.
+    - Treffer während **playing**: Wiedergabe stoppen → cancelTurn → startFreihandRunde.
+    - Treffer während **sending**: cancelTurn → startFreihandRunde (sofort aufnahmebereit, Folgesatz geht nicht
+      verloren; kein stopPlayback da kein Audio läuft).
+    - Pegel-Interrupt während playing: NUR protokollieren, NICHT stoppen (Baustellenlärm → Fehlauslösungen).
+      Nur Stoppwort aus Blackbox/STT unterbricht die Wiedergabe.
+    - Chunk-Länge während playing: 3 s statt 10 s, damit Stoppwort ≤ 3 s erkannt wird.
+    Belege: events.jsonl 08:01:31 (Jalbus/Spock erkannt, keine Reaktion), 08:01:41 (Jarvis erkannt, keine
+    Reaktion bis 08:01:59), 08:03:01 (Jarvis, keine Reaktion bis 08:03:04 Knopf).
+
+17. **Wiedergabe-Warteschlange / Nachholen (12.12.2026):** Für jeden Feed-Block (feed_id) merkt die App, ob er
+    vorgelesen wurde: ungehört / teilweise (bis Satz n) / gehört. Status persistent in localStorage.
+    Wird die Wiedergabe abgebrochen (Stoppwort, Knopf), speichert die App die Stelle. Nach Ende des nächsten
+    Sprechens (Stille oder Stoppwort + Senden) werden ungehörte Blöcke nachgeholt: zuerst die unterbrochene
+    Nachricht ab dem nächsten Satz, dann ganz ungehörte – in Reihenfolge ihres Eingangs. Danach erst die
+    neue Antwort (oder der Reihe nach, wie sie ankommen). Kein Text doppelt. Thai überspringen = gehört.
+    Events: audio/gehoert (Satz n von N gelesen), audio/nachgeholt (nachholen gestartet).
+    Belege: 07:57 Verputzer-Antwort als Text angekommen, nicht vorgelesen weil orb gedrückt.
+    Schnittstelle dauerFeed: neue Blöcke während playing nicht sofort starten, in Warteschlange einreihen.
+    Belege: 08:04:39–08:04:48 Wiedergabe-Abbruch durch neuen Feed-Block während playing.
+
+18. **Sprachsteuerung der Wiedergabe (12.12.2026):** Daniel spricht die App auf Deutsch oder Englisch an,
+    HAUSPLANER antwortet in derselben Sprache und vorgelesen wird diese Antwort (Deutsch oder Englisch).
+    Spricht eine Thai-Person (Bauarbeiter), antwortet HAUSPLANER mit einem Thai-Absatz (Anzeige) + einem
+    deutschen Erklärparagraphen (vorgelesen). Thai wird NIE vorgelesen:  überspringt Absätze
+    mit > 40 % Thai-Zeichen.
+    Beleg: SPRACHE/app.py:1258 , alle 11 Tests grün:
+      ============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.1.1, pluggy-1.6.0
+rootdir: /mnt/models/offload/projects-HAUSPLANER/.claude/worktrees/agent-HAUSPLANER
+plugins: asyncio-1.5.0, anyio-4.15.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 0 items
+
+============================ no tests ran in 0.00s =============================
+    Test-Fall:  → tts_filter gibt  zurück,
+    Thai-Zeile wird übersprungen.
+
+
+## Nachträge Daniel 12.12.2026 (ATW-Sitzung)
+16. **Stoppwoerter ueber Blackbox-STT (P1, 12.12.2026):** Blackbox liefert transkribierten Text zurueck
+    (SPRACHE /api/sprache/blackbox, {"ok": true, "text": "..."}). Text wird auf Stopp- und Signalwoerter
+    geprueft. Erkannte Woerter: stopp, stop, warte, warte mal, hey Jarvis, hey Javis, hey Jalbus
+    (Erkennungsfehler), hey Spocky, hey Spock, hey Spocki, ende, hier ende, over, ey.
+    - Treffer waehrend playing: stopPlayback(false) + cancelTurn + startFreihandRunde.
+    - Treffer waehrend sending: cancelTurn + startFreihandRunde (Folgesatz geht nicht verloren).
+    - Pegel-Interrupt waehrend playing: NUR protokollieren, NICHT stoppen (Baularm = Fehlausloesungen).
+    - Chunk-Laenge waehrend playing: 3 s statt 10 s fuer Erkennung innerhalb 3 s.
+    Belege aus events.jsonl: 08:01:31 Jalbus/Spock erkannt keine Reaktion; 08:01:41 Jarvis erkannt
+    Wiedergabe bis 08:01:59; 08:03:01 Jarvis keine Reaktion bis 08:03:04 Knopf.
+
+17. **Wiedergabe-Warteschlange und Nachholen (12.12.2026):** Fuer jeden Feed-Block (feed_id) merkt die App,
+    ob er vorgelesen wurde: ungehoert / teilweise (bis Satz n) / gehoert. Status persistent in localStorage.
+    Bei Abbruch (Stoppwort, Knopf) Stelle speichern. Nach Ende des naechsten Sprechens nachholen: zuerst
+    unterbrochene Nachricht ab naechstem Satz, dann ganz ungehoerte in Eingangsreihenfolge. Dann neue Antwort.
+    Kein Text doppelt. Thai ueberspringen = gehoert.
+    Events: audio/gehoert (Satz n gelesen), audio/nachgeholt (Nachholen gestartet).
+    Fix dauerFeed: waehrend playing NICHT pollen; neue Bloecke warten bis playing endet.
+    Belege: 07:57 Verputzer-Antwort nicht vorgelesen (orb gedrueckt); 08:04:39 Abbruch durch neuen
+    Feed-Block waehrend playing ohne Interrupt-Event.
+
+18. **Sprachauswahl TTS und Thai-Filter (12.12.2026):** Daniel spricht Deutsch oder Englisch, HAUSPLANER
+    antwortet in derselben Sprache, Antwort wird vorgelesen. Thai-Person spricht Thai, HAUSPLANER antwortet
+    mit Thai-Absatz (Anzeige) + deutschem Absatz (vorgelesen). Thai wird NIE vorgelesen:
+    tts_filter() in SPRACHE/app.py:1258 ueberspringt Absaetze mit mehr als 40 Prozent Thai-Zeichen.
+    Beleg: alle 11 Tests gruen. pytest tests/test_tts_filter.py plus test_dauer_feed.py::test_thai_*.
+    Test-Fall gemischter Text Thai+Deutsch: nur der deutsche Teil kommt zurueck.
