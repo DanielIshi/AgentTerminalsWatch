@@ -16,6 +16,12 @@ import { LiveSession, LiveStt, type LiveResult } from "./liveStt";
 import { OfflineStt, createOfflineSession, offlineSttAvailable } from "./offlineStt";
 import { istNetzFehler, waehleSttWeg } from "./sttWeg";
 import { TextOutbox, preferencesStore } from "./textOutbox";
+import {
+  savePendingRound,
+  updatePendingRoundText,
+  clearPendingRound,
+  checkPendingRound,
+} from "./pendingRound";
 import { formatLatenz, runTurn, type Quelle } from "./turn";
 import { AudioOut, describeAudio, playAudioB64, unlockAudio } from "./playback";
 import { createBargeIn } from "./bargeIn";
@@ -133,6 +139,8 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   const offlineVerfuegbar = useRef<boolean | null>(null);
   const netzFehler = useRef(false);
   const outbox = useRef(new TextOutbox(preferencesStore(Preferences))).current;
+  // Persist+Retry: Capacitor Preferences direkt als PendingRoundStore (get/set/remove = Preferences API)
+  const pendingStore = Preferences;
   const flushing = useRef(false);
   const sendenRef = useRef<(blob: Blob, live: LiveResult | null, t?: number, typed?: boolean, ausOutbox?: boolean) => Promise<void>>(async () => {});
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -407,6 +415,23 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     if (phase === "idle") void flushRef.current();
   }, [phase]);
 
+  // Persist+Retry: beim App-Start nach unvollendeter Runde suchen (OTA-Reload-Schutz).
+  // Wenn Text vorhanden und jung (< 90 s): via Outbox erneut senden.
+  // Der Idempotenz-Schlüssel verhindert Doppelzustellung, falls P3 bereits zugestellt hat.
+  useEffect(() => {
+    const pendingStoreLocal = pendingStore;
+    void (async () => {
+      const pending = await checkPendingRound(pendingStoreLocal);
+      if (!pending) return;
+      // Runde gefunden: als ausstehenden Text in die Outbox legen; nächster flush sendet ihn
+      // mit dem Idempotenz-Schlüssel. clearPendingRound erst nach erfolgreichem Senden (in senden()).
+      await clearPendingRound(pendingStoreLocal); // Outbox übernimmt; pendingRound nicht mehr nötig
+      await outbox.push(pending.text!);
+      setInfo(`Nachricht wird wiederholt (OTA-Reload während Senden)`);
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   useEffect(
     () => () => {
       stopTimer();
@@ -601,6 +626,12 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
         await textWartet(live.text.trim(), ausOutbox);
         return;
       }
+      // Persist+Retry: Runde persistieren, damit ein OTA-Reload sie nicht verliert.
+      // ausOutbox: das ist bereits ein Retry (Text kommt aus der Outbox) -- kein neues pendingRound.
+      const idempotenzKey = ausOutbox ? undefined : String(startedAtMs ?? Date.now());
+      if (idempotenzKey) {
+        await savePendingRound(pendingStore, { key: idempotenzKey, startedAt: Number(idempotenzKey) });
+      }
       try {
         const r = await runTurn({
           client,
@@ -609,11 +640,14 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
           live,
           typed,
           startedAtMs,
+          idempotenzKey,
           onText: (t, q) => {
             if (!gueltig()) return;
             setTextIn(t);
             setQuelle(q);
             setLiveText("");
+            // STT-Text ist jetzt bekannt: pendingRound aktualisieren, damit Retry den Text hat.
+            if (idempotenzKey && t.trim()) void updatePendingRoundText(pendingStore, t.trim());
           },
           onReply: (t) => gueltig() && setTextOut(t),
           onAudio: (c) => {
@@ -656,6 +690,9 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
         await queue.drain();
         if (!gueltig()) return;
         setError(String((e as Error).message ?? e));
+      } finally {
+        // Persist+Retry: Runde abgeschlossen (erfolgreich oder Fehler) → pendingRound löschen.
+        if (idempotenzKey) await clearPendingRound(pendingStore);
       }
       // Interrupt-Hoerer stoppen, falls Wiedergabe natuerlich zu Ende gegangen
       interruptCleanupRef.current?.();

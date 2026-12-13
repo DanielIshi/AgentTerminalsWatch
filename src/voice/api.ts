@@ -218,10 +218,14 @@ export function createSpracheClient(
       onStt?: (s: { text_ein: string; dauer_stt_s?: number; weg?: string }) => void;
       onAntwortText?: (a: { text_aus: string; dauer_agent_s?: number; agent?: string; saetze?: number }) => void;
       onAudio?: (c: { index: number; text: string; audio_b64: string; audio_mime: string; letzte?: boolean }) => void;
+      /** Persist+Retry: Idempotenz-Schlüssel damit SPRACHE keine Doppelzustellung macht. */
+      idempotenzKey?: string;
     },
   ): Promise<SpracheAntwort> {
     const saetze = !!on.onAudio;
-    const q = `/api/sprache/stream?agent=${encodeURIComponent(agent)}${saetze ? "&audio=saetze" : ""}`;
+    // Idempotenz-Schlüssel: SPRACHE dedupliziert Agenten-Zustellung, wenn dieselbe Runde nochmal ankommt.
+    const keyParam = on.idempotenzKey ? `&idempotenz=${encodeURIComponent(on.idempotenzKey)}` : "";
+    const q = `/api/sprache/stream?agent=${encodeURIComponent(agent)}${saetze ? "&audio=saetze" : ""}${keyParam}`;
 
     async function einmalversuch(): Promise<SpracheAntwort> {
       const r = await postRetry(q, audio, audio.type || "application/octet-stream");

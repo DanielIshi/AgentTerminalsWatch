@@ -32,6 +32,8 @@ export interface TurnClient {
       onStt?: (s: { text_ein: string; dauer_stt_s?: number; weg?: string }) => void;
       onAntwortText?: (a: { text_aus: string; dauer_agent_s?: number; agent?: string; saetze?: number }) => void;
       onAudio?: (c: AudioChunk) => void;
+      /** Persist+Retry: Idempotenz-Schlüssel für SPRACHE-Dedup. */
+      idempotenzKey?: string;
     },
   ): Promise<SpracheAntwort>;
 }
@@ -77,6 +79,8 @@ export async function runTurn(o: {
   /** Aufnahme-Ende, vor dem Warten auf Recorder/Live-STT; gleiche Uhr wie now. */
   startedAtMs?: number;
   now?: () => number;
+  /** Persist+Retry: Idempotenz-Schlüssel damit SPRACHE keine Doppelzustellung macht. */
+  idempotenzKey?: string;
 }): Promise<TurnResult> {
   const now = o.now ?? Date.now;
   const t0 = o.startedAtMs ?? now();
@@ -110,6 +114,7 @@ export async function runTurn(o: {
             o.onReply(t.text_aus);
           },
           onAudio: o.onAudio,
+          idempotenzKey: o.idempotenzKey,
         });
         if (!textGezeigt) o.onReply(a.text_aus);
         latenz.agentS = a.dauer_agent_s;
