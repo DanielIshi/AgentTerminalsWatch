@@ -10,7 +10,6 @@ describe("wachwortSoll", () => {
   });
   it.each([
     ["Modus manuell", { mode: "manuell" as const }],
-    ["Modus freihand", { mode: "freihand" as const }],
     ["Mikro aus", { micAus: true }],
     ["App im Hintergrund", { appAktiv: false }],
     ["Einstellungen offen", { showSettings: true }],
@@ -20,6 +19,22 @@ describe("wachwortSoll", () => {
     ["Freihand aktiv", { freihandAktiv: true }],
   ])("laeuft NICHT bei: %s", (_n, patch) => {
     expect(wachwortSoll({ ...basis, ...patch })).toBe(false);
+  });
+  describe("Freihand+Wachwort-Interaktion (GH#5277)", () => {
+    const freihandBasis = { mode: "freihand" as const, micAus: false, loaded: true,
+      showSettings: false, appAktiv: true, suspend: false, phase: "idle", freihandAktiv: false };
+    it("freihand inaktiv + idle → Wachwort laeuft (Hey Jarvis reaktiviert Freihand)", () => {
+      expect(wachwortSoll(freihandBasis)).toBe(true);
+    });
+    it("freihand inaktiv + listening → Wachwort laeuft", () => {
+      expect(wachwortSoll({ ...freihandBasis, phase: "listening" })).toBe(true);
+    });
+    it("freihand aktiv + idle → Wachwort laeuft NICHT (Freihand selbst hoert zu)", () => {
+      expect(wachwortSoll({ ...freihandBasis, freihandAktiv: true })).toBe(false);
+    });
+    it("freihand aktiv + playing → Wachwort laeuft (Interrupt-Trigger)", () => {
+      expect(wachwortSoll({ ...freihandBasis, freihandAktiv: true, phase: "playing" })).toBe(true);
+    });
   });
 });
 

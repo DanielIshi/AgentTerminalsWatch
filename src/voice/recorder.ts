@@ -30,7 +30,7 @@ export async function openMic(): Promise<Mic> {
     throw new Error("Mikrofon nicht verfuegbar (getUserMedia fehlt im WebView)");
   }
   const stream = await navigator.mediaDevices.getUserMedia({
-    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }, // P0-Fix GH#5279: AEC/NS verursacht Stille wenn Blackbox+Recorder gleichzeitig offen (13.12.2026)
   });
   const ctx = new AudioContext();
   const analyser = ctx.createAnalyser();

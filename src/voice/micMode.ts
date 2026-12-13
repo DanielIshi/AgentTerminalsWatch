@@ -25,6 +25,10 @@ export function wachwortSoll(l: { mode: MicMode; micAus: boolean; loaded: boolea
   if (l.mode === "wachwort" && !l.freihandAktiv) return true;
   // Freihand waehrend playing/sending: "Hey Jarvis" als Unterbrechungs-Trigger
   if (l.freihandAktiv && (l.phase === "playing" || l.phase === "sending")) return true;
+  // Freihand-Modus inaktiv (OTA-Reload, Runden-Ende ohne Neustart, unerwartetes freihand=false):
+  // Wachwort-Engine laufen lassen, damit "Hey Jarvis" Freihand reaktiviert.
+  // Belegfall 13.12.2026 14:01: senden/fertig freihand=False, App in idle, Engine war aus.
+  if (l.mode === "freihand" && !l.freihandAktiv) return true;
   return false;
 }
 

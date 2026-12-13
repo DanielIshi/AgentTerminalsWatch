@@ -178,8 +178,11 @@ export default function Root() {
     if (voice.textOut) vorleser.noteSpoken(voice.textOut);
   }, [voice.textOut, vorleser]);
   // Gespraech vorbei: Aufgeschobenes nachholen.
+  // Fix GH#5278: Freihand-Zyklus geht playing->listening (kein idle).
+  // drain() auf jede non-busy Phase feuern, damit queued Nachrichten nachgeholt werden.
   useEffect(() => {
-    if (voice.phase === "idle") void vorleser.drain().then(() => setVorleseFehler(vorleser.lastError));
+    if (!["recording", "sending", "playing"].includes(voice.phase))
+      void vorleser.drain().then(() => setVorleseFehler(vorleser.lastError));
   }, [voice.phase, vorleser]);
   useEffect(() => {
     try {

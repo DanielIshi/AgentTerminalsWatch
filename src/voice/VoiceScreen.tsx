@@ -1271,7 +1271,15 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     const s = settingsRef.current;
     // Im Wachwort-Modus oder Freihand-playing (wachwort als Interrupt-Trigger)
     const freihandPlaying = s.micMode === "freihand" && phaseRef.current === "playing";
-    if ((s.micMode !== "wachwort" && !freihandPlaying) || s.micAus) return;
+    // Freihand inaktiv+idle: "Hey Jarvis" reaktiviert Freihand (Belegfall 13.12. 14:01)
+    const freihandReaktivieren = s.micMode === "freihand" && !freihandRef.current && phaseRef.current === "idle";
+    if ((s.micMode !== "wachwort" && !freihandPlaying && !freihandReaktivieren) || s.micAus) return;
+    if (freihandReaktivieren) {
+      haptic();
+      logEvent("wachwort", "freihand_reaktiviert", { phase: phaseRef.current });
+      void toggleFreihand();
+      return;
+    }
     haptic();
     logEvent("wachwort", "erkannt", { phase: phaseRef.current, mode: s.micMode });
     // Daniel-Direktive 11.12.2026 (SPEZ #12): Wachwort wirkt in JEDEM Zustand.
