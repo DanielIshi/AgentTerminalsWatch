@@ -87,7 +87,9 @@ export class OtaController {
   /** Aktiviert das geladene Bundle, wenn es ein laufendes Gespraech nicht abbricht. */
   async activateIfAllowed(opts: { backgrounded: boolean }): Promise<boolean> {
     if (!this.pending) return false;
-    if (this.o.isBusy() && !opts.backgrounded) return false;
+    // P2-Fix 13.12.2026 (Belegfall 02:41:02 CET): backgrounded:true darf isBusy() NICHT umgehen.
+    // window.location.reload() bricht in-flight Requests auch im Hintergrund ab.
+    if (this.o.isBusy()) return false;
     const { id } = this.pending;
     this.pending = null;
     await this.o.plugin.set({ id });

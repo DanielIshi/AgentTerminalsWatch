@@ -7,3 +7,6 @@
 {"id":"ota-07","beschreibung":"idle, Warteschlange belegt → darf nicht","phase":"idle","habeStream":false,"habeWarteschlange":true,"erwartet":false}
 {"id":"ota-08","beschreibung":"listening, Stream offen → darf nicht","phase":"listening","habeStream":true,"habeWarteschlange":false,"erwartet":false}
 {"id":"ota-09","beschreibung":"Belegfall 13:40:17–13:40:21 CET: phase=sending + ota jetzt → Request verloren","phase":"sending","habeStream":true,"habeWarteschlange":false,"erwartet":false}
+{"id": "ota-10", "beschreibung": "Belegfall 13.12. 02:41:02 CET: App backgrounded waehrend phase=sending -> isBusy wird trotzdem geprueft, nicht aktivieren", "phase": "sending", "habeStream": false, "habeWarteschlange": false, "backgrounded": true, "erwartet": false}
+{"id": "ota-11", "beschreibung": "backgrounded=true bei idle -> darf trotzdem aktivieren", "phase": "idle", "habeStream": false, "habeWarteschlange": false, "backgrounded": true, "erwartet": true}
+{"id": "ota-12", "beschreibung": "backgrounded=true bei recording -> isBusy schlaegt trotzdem an", "phase": "recording", "habeStream": false, "habeWarteschlange": false, "backgrounded": true, "erwartet": false}

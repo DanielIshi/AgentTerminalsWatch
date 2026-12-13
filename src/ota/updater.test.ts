@@ -124,8 +124,17 @@ describe("OtaController.activateIfAllowed", () => {
     expect(await ctl.activateIfAllowed({ backgrounded: false })).toBe(true);
     expect(plugin.set).toHaveBeenCalledWith({ id: "id-" + versionOf("bbbbbbb") });
   });
-  it("Hintergrund aktiviert auch bei laufendem Gespraech", async () => {
+  // P2-Fix 13.12.2026 (Belegfall 02:41:02 CET):
+  // backgrounded:true darf isBusy() NICHT umgehen — ein laufender Request
+  // wird auch im Hintergrund durch window.location.reload() abgebrochen.
+  it("Hintergrund aktiviert NICHT bei laufendem Gespraech (Belegfall 13.12.2026 02:41:02 CET)", async () => {
     const { ctl, plugin } = setup({ busy: true });
+    await ctl.check();
+    expect(await ctl.activateIfAllowed({ backgrounded: true })).toBe(false);
+    expect(plugin.set).not.toHaveBeenCalled();
+  });
+  it("backgrounded:true bei nicht-beschaeftigter App: aktiviert", async () => {
+    const { ctl, plugin } = setup({ busy: false });
     await ctl.check();
     expect(await ctl.activateIfAllowed({ backgrounded: true })).toBe(true);
     expect(plugin.set).toHaveBeenCalledTimes(1);
