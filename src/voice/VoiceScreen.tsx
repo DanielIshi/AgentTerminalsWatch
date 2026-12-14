@@ -144,6 +144,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   const tapRecording = useRef(false); // Aufnahme per Tipp/Wachwort gestartet: der naechste Tipp sendet
   const tapAutoVadIv = useRef<number | null>(null); // Auto-VAD-Interval fuer Tap/Wachwort
   const resumeChunks = useRef<AudioChunk[] | null>(null); // gespeicherte Chunks fuer Weiterhoeren nach Barge-in
+  const parkingForTurnRef = useRef<number | null>(null); // ATW#11: Zug-ID des abgebrochenen Zugs, dessen Antwort eingeparkt wird
   const [kannWeiterhoeren, setKannWeiterhoeren] = useState(false);
   const autoWeiterTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [zeigeWeiter, setZeigeWeiter] = useState(false); // "Weiter" nach versehentlichem Stopp
@@ -625,11 +626,25 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
           },
           onReply: (t) => gueltig() && setTextOut(t),
           onAudio: (c) => {
-            if (gueltig()) queue.push(c);
+            if (gueltig()) {
+              queue.push(c);
+            } else if (parkingForTurnRef.current === my) {
+              // ATW#11: Zug abgebrochen -- gestreamte Chunks einparken (Weiterhoeren)
+              resumeChunks.current = [...(resumeChunks.current ?? []), c];
+              setKannWeiterhoeren(true);
+            }
           },
         });
         netzFehler.current = false; // der Server ist erreichbar: ab jetzt wieder der Online-Weg
-        if (!gueltig()) return; // abgebrochen: nichts mehr anzeigen oder abspielen
+        if (!gueltig()) {
+          // ATW#11: War dieser Zug direkt abgebrochen? Dann nicht-gestreamtes Audio einparken.
+          if (parkingForTurnRef.current === my && r.audio_b64) {
+            const chunk: AudioChunk = { index: 0, text: "", audio_b64: r.audio_b64, audio_mime: r.audio_mime ?? "audio/mpeg" };
+            resumeChunks.current = [...(resumeChunks.current ?? []), chunk];
+            setKannWeiterhoeren(true);
+          }
+          return; // abgebrochen
+        }
         setLatencyLine(formatLatenz(r.latenz));
         if (r.ttsFehler) setError(`Sprachausgabe: ${r.ttsFehler}`);
         // Event-Log: Latenzen je Runde fuer Pruef-Agenten (Daniel-Anforderung 11.12.)
@@ -884,12 +899,13 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     void abortLive();
     setLevel(0);
     setLiveText("");
-    stopPlayback();
+    stopPlayback(true); // ATW#11: verbleibende Chunks sichern
     setInfo("");
     phaseRef.current = "sending";
     void senden(new Blob([]), { text, firstWordMs: null, endMs: null, ok: true }, Date.now(), true);
   };
   const cancelTurn = () => {
+    parkingForTurnRef.current = turnRef.current; // ATW#11: Antwort des aktuellen Zugs einparken, wenn sie spaet ankommt
     queueRef.current?.stop();
     turnRef.current++; // Ergebnisse des laufenden Zugs werden verworfen
     phaseRef.current = "idle";
@@ -944,7 +960,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     if (spricht || denkt) {
       pressCtx.current = spricht ? "speaking" : "thinking";
       haptic();
-      if (spricht) stopPlayback();
+      if (spricht) stopPlayback(true); // ATW#11: verbleibende Chunks sichern
       else cancelTurn();
       return;
     }
@@ -1196,7 +1212,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     // Daniel-Direktive 11.12.2026 (SPEZ #12): Wachwort wirkt in JEDEM Zustand.
     // Laufende Wiedergabe/Denkphase abbrechen, dann Aufnahme starten.
     if (phaseRef.current === "playing" || phaseRef.current === "sending") {
-      stopPlayback();
+      stopPlayback(true); // ATW#11: verbleibende Chunks sichern
       cancelTurn();
     }
     if (phaseRef.current !== "idle") {
