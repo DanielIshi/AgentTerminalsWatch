@@ -36,6 +36,10 @@ done
 
 git fetch -q origin
 BRANCH="$(git rev-parse --abbrev-ref HEAD)"
+# Nur von master ausliefern (Issue #10, 14.12.2026): OTA aus einem Nebenzweig liess 18 master-Commits weg.
+if [ "$BRANCH" != master ] && [ "${ATW_RELEASE_ZWEIG_OK:-0}" != 1 ]; then
+  echo "FEHLER: release nur von master (aktuell: $BRANCH). Bewusst anders: ATW_RELEASE_ZWEIG_OK=1" >&2; exit 1
+fi
 [ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "FEHLER: Baum nicht sauber, erst committen" >&2; exit 1; }
 COMMIT="$(git rev-parse --short=7 HEAD)"
 [ -n "$(git branch -r --contains HEAD)" ] || { echo "FEHLER: $COMMIT ist nicht gepusht (auf keinem origin-Zweig)" >&2; exit 1; }
