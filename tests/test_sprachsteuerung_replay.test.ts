@@ -39,9 +39,14 @@ describe("entscheideStoppwort – Fallsammlung Replay", () => {
   });
 
   for (const fall of faelle) {
-    it(`${fall.id}: ${fall.beschreibung}`, () => {
-      const ergebnis = entscheideStoppwort(fall.text, fall.phase);
-      expect(ergebnis, `Text="${fall.text}" Phase=${fall.phase}`).toBe(fall.erwartet);
-    });
+    if (fall.text === undefined) {
+      // Geplanter Fall ohne text/phase – noch kein Replay-Test, zaehlt als todo (grau, nicht rot)
+      it.todo(`${fall.id}: ${fall.beschreibung ?? fall.id}`);
+    } else {
+      it(`${fall.id}: ${fall.beschreibung}`, () => {
+        const ergebnis = entscheideStoppwort(fall.text, fall.phase);
+        expect(ergebnis, `Text="${fall.text}" Phase=${fall.phase}`).toBe(fall.erwartet);
+      });
+    }
   }
 });
