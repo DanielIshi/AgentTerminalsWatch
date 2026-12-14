@@ -138,6 +138,8 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   const offlineBegin = useRef<Promise<boolean>>(Promise.resolve(true));
   const offlineVerfuegbar = useRef<boolean | null>(null);
   const netzFehler = useRef(false);
+  // Persist+Retry: ausstehende Runde nach Netzfehler (Key + Text für Retry mit demselben Key).
+  const pendingRetryRef = useRef<{ key: string; text: string } | null>(null);
   const outbox = useRef(new TextOutbox(preferencesStore(Preferences))).current;
   // Persist+Retry: Capacitor Preferences direkt als PendingRoundStore (get/set/remove = Preferences API)
   const pendingStore = Preferences;
@@ -407,12 +409,32 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     const online = () => {
       netzFehler.current = false;
       void flushRef.current();
+      // Persist+Retry: Verbindung zurueck => ausstehende Runde mit demselben Key wiederholen
+      const pr = pendingRetryRef.current;
+      if (pr && phaseRef.current === "idle") {
+        pendingRetryRef.current = null;
+        void clearPendingRound(pendingStore).then(() => {
+          setInfo("Netzfehler — Nachricht wird wiederholt");
+          void sendenRef.current(new Blob([]), { text: pr.text, firstWordMs: null, endMs: null, ok: true }, Number(pr.key), false, false);
+        });
+      }
     };
     window.addEventListener("online", online);
     return () => window.removeEventListener("online", online);
   }, []);
   useEffect(() => {
-    if (phase === "idle") void flushRef.current();
+    if (phase === "idle") {
+      void flushRef.current();
+      // Persist+Retry: sofort wiederholen wenn Verbindung schon da (z.B. kurzer Ausfall)
+      const pr = pendingRetryRef.current;
+      if (pr && !netzFehler.current) {
+        pendingRetryRef.current = null;
+        void clearPendingRound(pendingStore).then(() => {
+          setInfo("Netzfehler — Nachricht wird wiederholt");
+          void sendenRef.current(new Blob([]), { text: pr.text, firstWordMs: null, endMs: null, ok: true }, Number(pr.key), false, false);
+        });
+      }
+    }
   }, [phase]);
 
   // Persist+Retry: beim App-Start nach unvollendeter Runde suchen (OTA-Reload-Schutz).
@@ -628,6 +650,9 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
       }
       // Persist+Retry: Runde persistieren, damit ein OTA-Reload sie nicht verliert.
       // ausOutbox: das ist bereits ein Retry (Text kommt aus der Outbox) -- kein neues pendingRound.
+      // sttText: lokale Kopie des STT-Ergebnisses; bei Netzfehler im Retry erhalten.
+      let sttText: string | undefined;
+      let behaltePendingRound = false;
       const idempotenzKey = ausOutbox ? undefined : String(startedAtMs ?? Date.now());
       if (idempotenzKey) {
         await savePendingRound(pendingStore, { key: idempotenzKey, startedAt: Number(idempotenzKey) });
@@ -647,6 +672,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
             setQuelle(q);
             setLiveText("");
             // STT-Text ist jetzt bekannt: pendingRound aktualisieren, damit Retry den Text hat.
+            sttText = t.trim() || sttText;
             if (idempotenzKey && t.trim()) void updatePendingRoundText(pendingStore, t.trim());
           },
           onReply: (t) => gueltig() && setTextOut(t),
@@ -679,9 +705,16 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
         // Netz weg mitten in der Sitzung: Text aufheben, die naechste Aufnahme laeuft offline.
         if (istNetzFehler(e)) {
           netzFehler.current = true;
-          if (live?.text?.trim()) {
+          const textFuerRetry = live?.text?.trim() || sttText;
+          if (idempotenzKey && textFuerRetry) {
+            // Persist+Retry: Text + Key behalten; Retry automatisch wenn Phase wieder idle.
+            behaltePendingRound = true;
+            pendingRetryRef.current = { key: idempotenzKey, text: textFuerRetry };
+            // kein return: faellt durch zu setError => phase=>idle => Retry-Hook
+          } else if (textFuerRetry) {
+            // ausOutbox-Retry ohne Key: Text zurueck in Outbox
             setPhase("idle");
-            await textWartet(live.text.trim(), ausOutbox);
+            await textWartet(textFuerRetry, ausOutbox);
             return;
           }
         }
@@ -691,8 +724,9 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
         if (!gueltig()) return;
         setError(String((e as Error).message ?? e));
       } finally {
-        // Persist+Retry: Runde abgeschlossen (erfolgreich oder Fehler) → pendingRound löschen.
-        if (idempotenzKey) await clearPendingRound(pendingStore);
+        // Persist+Retry: nur loeschen wenn Runde erfolgreich oder permanent gescheitert.
+        // Bei Netzfehler mit bekanntem Text: pendingRound behalten fuer Retry.
+        if (idempotenzKey && !behaltePendingRound) await clearPendingRound(pendingStore);
       }
       // Interrupt-Hoerer stoppen, falls Wiedergabe natuerlich zu Ende gegangen
       interruptCleanupRef.current?.();
