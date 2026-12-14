@@ -21,6 +21,8 @@ export interface Mic {
   snapshot(): Blob | null;
   /** Aktueller RMS-Pegel 0..1. */
   level(): number;
+  /** true, wenn der Audio-Track noch aktiv ist (readyState='live' und nicht gedaempft). */
+  healthy(): boolean;
   /** Gibt Mikrofon und AudioContext frei. */
   close(): void;
 }
@@ -139,6 +141,13 @@ export async function openMic(): Promise<Mic> {
     },
     close() {
       release();
+    },
+    healthy() {
+      // Toter Track: getUserMedia lieferte einen Stream, dessen Track sofort 'ended' wurde
+      // (Android App-Wechsel, OTA-Neustart, Re-Login). AnalyserNode liefert dann 0er-Puffer.
+      if (closed) return false;
+      const tracks = stream.getAudioTracks();
+      return tracks.length > 0 && tracks.every((t) => t.readyState === 'live' && !t.muted);
     },
   };
 }
