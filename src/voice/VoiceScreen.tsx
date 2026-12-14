@@ -436,6 +436,14 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
         return;
       }
       const mic = await ensureMic();
+      // Toter Track: AudioTrack abgestorben (Android App-Wechsel, OTA, Re-Login) — neu oeffnen.
+      // readyState='ended' oder muted => AnalyserNode liefert Nullpuffer => Pegel dauerhaft 0.
+      if (!mic.healthy()) {
+        logEvent("mic", "dead_track_start", {});
+        micSession.release();
+        void startFreihandRunde(unterbrochen);
+        return;
+      }
       if (timerRef.current !== null || !freihandRef.current) return; // laeuft schon (z.B. nach Tipp-Stopp)
       // Unterbrochen: es wird schon gesprochen, die Aufnahme laeuft sofort (sonst hielte die VAD die Stimme fuers Grundrauschen).
       const vad = createVad(DEFAULT_VAD, { sprichtSchon: !!unterbrochen, noiseStart: unterbrochen?.rauschen });
@@ -456,6 +464,15 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
         const lvl = mic.level();
         setLevel(lvl);
         watchLevel(lvl);
+        // Toter Track im gruenen Zustand: >3 s Pegel=0 und Track nicht aktiv -> Selbstheilung (Daniel 14.12.2026).
+        // lvl===0 genau: echter Raumton liefert immer >0.00005. AnalyserNode auf totem Track = exakt 0.
+        if (phaseRef.current === "listening" && lvl === 0 && quietMs.current >= 3000 && !mic.healthy()) {
+          logEvent("mic", "dead_track_watchdog", { quietMs: quietMs.current });
+          stopTimer();
+          micSession.release();
+          void startFreihandRunde();
+          return;
+        }
         const ev = vad.step(lvl, FRAME_MS);
         if (ev === "speech_start") {
           if (autoResumeTimerRef.current) { clearTimeout(autoResumeTimerRef.current); autoResumeTimerRef.current = null; }
