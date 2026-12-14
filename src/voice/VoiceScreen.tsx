@@ -140,6 +140,8 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   const netzFehler = useRef(false);
   // Persist+Retry: ausstehende Runde nach Netzfehler (Key + Text für Retry mit demselben Key).
   const pendingRetryRef = useRef<{ key: string; text: string } | null>(null);
+  // Stuck-Phase: Tipp während sending vormerken; feuert tapStart sobald phase=idle
+  const tapQueued = useRef(false);
   const outbox = useRef(new TextOutbox(preferencesStore(Preferences))).current;
   // Persist+Retry: Capacitor Preferences direkt als PendingRoundStore (get/set/remove = Preferences API)
   const pendingStore = Preferences;
@@ -221,6 +223,18 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase]);
 
+  /** Vorgemerkter Tipp: nach phase=idle sofort tapStart (manuell/wachwort). */
+  useEffect(() => {
+    if (phase !== "idle") return;
+    if (!tapQueued.current) return;
+    if (settingsRef.current.micMode === "freihand") return;
+    if (settingsRef.current.micAus) { tapQueued.current = false; return; }
+    tapQueued.current = false;
+    setInfo("");
+    void tapStart();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase]);
+
   /** Event-Flush alle 2 s. */
   useEffect(() => {
     const iv = setInterval(() => {
@@ -240,7 +254,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
       const p = phaseRef.current;
       const limit =
         p === "recording" ? 60_000 :
-        p === "sending"   ? 90_000 :
+        p === "sending"   ? 30_000 :  // 14.12.2026: 90s war zu lang; 30s reicht fuer normale Runden
         p === "playing"   ? 120_000 : 0;
       if (limit && stuck > limit) {
         logEvent("watchdog", "reset", { phase: p, stuck_ms: stuck });
@@ -249,6 +263,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
         turnRef.current++;
         stopTimer();
         phaseRef.current = "idle";
+        tapQueued.current = false;  // vorgemerkter Tipp verfällt bei Watchdog-Reset
         setPhase("idle");
         setLevel(0);
         setLiveText("");
@@ -1012,9 +1027,16 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
       return;
     }
     if (denkt) {
-      // Warten auf Antwort (sending): Tipp tut NICHTS.
-      // Die Antwort soll trotzdem ankommen und vorgelesen werden.
-      // Daniel 12.12.2026: "dann darf die App nicht aufhoeren wiederzugeben"
+      // Daniel 12.12.2026: Runde nicht abbrechen, Antwort soll ankommen.
+      // Daniel 14.12.2026: in manuell/wachwort Tipp vormerken → nach idle sofort aufnehmen.
+      if (settingsRef.current.micMode !== "freihand") {
+        if (!tapQueued.current) {
+          tapQueued.current = true;
+          haptic();
+          logEvent("orb", "tap_queued", { phase: phaseRef.current, mode: settingsRef.current.micMode });
+          setInfo("⏳ Aufnahme bereit …");
+        }
+      }
       pressCtx.current = "normal";
       return;
     }
