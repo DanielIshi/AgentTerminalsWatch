@@ -8,7 +8,7 @@ const f = vi.hoisted(() => ({ mics: [] as any[], micLevel: 0, runTurn: vi.fn(), 
 vi.mock("./recorder", () => ({
   base64ToBlob: vi.fn(),
   openMic: vi.fn(async () => {
-    const m: any = { closed: false, start: vi.fn(), snapshot: () => null, level: () => f.micLevel };
+    const m: any = { closed: false, start: vi.fn(), snapshot: () => null, level: () => f.micLevel, healthy: () => true };
     m.stop = vi.fn(async () => ((m.closed = true), new Blob(["x"])));
     m.cancel = vi.fn(() => void (m.closed = true));
     m.close = vi.fn(() => void (m.closed = true));

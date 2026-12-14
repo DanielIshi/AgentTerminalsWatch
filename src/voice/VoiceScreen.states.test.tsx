@@ -21,6 +21,7 @@ vi.mock("./recorder", async (orig) => {
         }),
         cancel: vi.fn(() => void (m.closed = true)),
         level: vi.fn(() => 0.1),
+        healthy: vi.fn(() => true),
         close: vi.fn(() => void (m.closed = true)),
       };
       mics.push(m);
