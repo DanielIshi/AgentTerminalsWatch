@@ -7,6 +7,8 @@
  * restartAgent(name)   — POST /agents/{name}/restart
  */
 
+import { Capacitor } from "@capacitor/core";
+
 export interface AgentInfo {
   name: string;
   server: string;
@@ -38,13 +40,31 @@ export interface RestartResponse {
 //    icon-search-api, also selbst lokal der falsche Dienst.
 // Jetzt relativ: die App wird unter /atw/ ausgeliefert, die API liegt unter
 // /atw-api/ auf demselben Host, hinter derselben Anmeldung.
-const BASE_URL =
-  (import.meta as any).env?.VITE_API_URL ?? "/atw-api";
+//
+// GH#5342: In der APK ist der Ursprung die App selbst (https://localhost). Ein relativer
+// Pfad landet dort im SPA-Fallback und liefert index.html statt JSON. Nativ daher absolut.
+export const NATIVE_API_URL = "https://dashboard.agentic-movers.com/atw-api";
+
+export function resolveBaseUrl(native: boolean, envUrl: string | undefined): string {
+  if (envUrl) return envUrl;
+  return native ? NATIVE_API_URL : "/atw-api";
+}
+
+const BASE_URL = resolveBaseUrl(
+  Capacitor.isNativePlatform(),
+  (import.meta as any).env?.VITE_API_URL,
+);
 
 async function _fetch<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE_URL}${path}`, init);
   if (!res.ok) {
-    throw new Error(`API error ${res.status}: ${await res.text()}`);
+    // Kein HTML-Body in die Meldung: bei 401/404 ist das eine ganze Seite.
+    const hint = res.status === 401 ? " (Anmeldung erforderlich)" : "";
+    throw new Error(`API error ${res.status}${hint}`);
+  }
+  const type = res.headers?.get?.("content-type") ?? "application/json";
+  if (!type.includes("json")) {
+    throw new Error(`Agentenliste nicht erreichbar: Server lieferte keine JSON-Daten (${type || "ohne Typ"})`);
   }
   return res.json() as Promise<T>;
 }
