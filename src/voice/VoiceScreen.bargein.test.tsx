@@ -144,3 +144,14 @@ it("Mikro aus waehrend der Ausgabe schliesst das Lausch-Mikrofon", async () => {
   await act(async () => void fireEvent.click(screen.getByTestId("mic-off")));
   expect(lausch.closed).toBe(true);
 }, 15000);
+
+it("GH#5142 #20: externalSpeaking + Wachwort-Modus: Barge-in-Mikrofon oeffnet sich sofort", async () => {
+  // Wenn Root.tsx vorliest (readingAloud=true -> externalSpeaking=true) und Wachwort-Modus aktiv,
+  // soll unterbrechbar=true gelten und das Barge-in-Mikrofon sich oeffnen — ohne vorherigen Tap.
+  localStorage.setItem("CapacitorStorage.voice.micMode", "wachwort");
+  render(<VoiceScreen externalSpeaking={true} externalLevel={0.15} />);
+  // Warten bis Komponente geladen (Orb-Button erscheint)
+  await screen.findByRole("button", { name: "orb" });
+  // Barge-in-Mikrofon muss sich oeffnen (unterbrechbar = true wegen externalSpeaking && micMode=wachwort)
+  await waitFor(() => expect(f.mics.some((m) => !m.closed)).toBe(true), { timeout: 3000 });
+}, 10000);
