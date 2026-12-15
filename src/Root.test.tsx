@@ -50,4 +50,23 @@ describe("Root", () => {
     const frame = (await screen.findByTitle("Dienste")) as HTMLIFrameElement;
     expect(frame.src).toBe("http://100.110.77.80:8940/"); // jsdom laeuft auf http: Tailscale-Adresse hat Vorrang
   });
+
+  it("GH#5142 #40: Mini-Orb erscheint auf jeder Unterseite und fuehrt zur Sprach-Ansicht zurueck", async () => {
+    render(<Root />);
+    await screen.findByRole("button", { name: /Halten: sprechen/ });
+    // Auf Unterseite wechseln
+    fireEvent.click(within(screen.getByRole("navigation")).getByRole("button", { name: "Agenten" }));
+    await waitFor(() => expect(screen.getByTestId("agents-view")).toBeTruthy());
+    // Mini-Orb muss auf der Unterseite sichtbar und anklickbar sein
+    const miniOrb = screen.getByRole("button", { name: "Zurück zur Sprache" });
+    expect(miniOrb).toBeTruthy();
+    expect(miniOrb.className).toContain("mini-orb");
+    // Klick auf Mini-Orb bringt zurueck zur Sprach-Ansicht
+    fireEvent.click(miniOrb);
+    await waitFor(() => expect(screen.queryByTestId("agents-view")).toBeFalsy());
+    // Info-Seite: ebenfalls Mini-Orb pruefen
+    fireEvent.click(within(screen.getByRole("navigation")).getByRole("button", { name: "Info" }));
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Info" })).toBeTruthy());
+    expect(screen.getByRole("button", { name: "Zurück zur Sprache" }).className).toContain("mini-orb");
+  });
 });
