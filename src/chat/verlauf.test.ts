@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { istDaniel, mergeVerlauf, sollVorlesen, VERLAUF_MAX, normKanal, parseVerlauf, toMs, VerlaufPoller, type Eintrag } from "./verlauf";
+import { istDaniel, mergeVerlauf, sollVorlesen, VERLAUF_MAX, normKanal, parseVerlauf, toMs, VerlaufPoller, VORLESE_FILTER, type Eintrag } from "./verlauf";
 
 const e = (zeit: number | string, von: string, text: string, kanal = "app"): Eintrag => ({ zeit, von, text, kanal });
 
@@ -81,6 +81,27 @@ describe("sollVorlesen", () => {
   it("Agenten ja; Daniel und die Schnellmodell-Bestaetigung (vorab) nie", () => {
     for (const v of ["ceo", "CEO", "ict", "operations"]) expect(sollVorlesen(v)).toBe(true);
     for (const v of ["daniel", "Du", "vorab", "VORAB"]) expect(sollVorlesen(v)).toBe(false);
+  });
+  it("GH#5330: Fehlermeldungen und Platzhalter werden nicht vorgelesen", () => {
+    // Echte Fehler-Platzhalter sollen TTS-stumm sein, aber im Verlauf sichtbar bleiben
+    expect(sollVorlesen("ict", "ICT hat nicht geantwortet")).toBe(false);
+    expect(sollVorlesen("ceo", "Verbindung unterbrochen")).toBe(false);
+    expect(sollVorlesen("operations", "Netzwerkfehler beim Abruf")).toBe(false);
+    expect(sollVorlesen("ict", "Keine Verbindung zum Server")).toBe(false);
+    // GH#5331: vorab-Stil-Texte ebenfalls stumm
+    expect(sollVorlesen("ceo", "Der CEO antwortet dir gleich")).toBe(false);
+    expect(sollVorlesen("ceo", "ICT antwortet euch gleich")).toBe(false);
+    expect(sollVorlesen("ict", "Ist gerade beschäftigt")).toBe(false);
+    // Echte Antworten unberuehrt
+    expect(sollVorlesen("ceo", "Hier ist die Antwort auf deine Frage.")).toBe(true);
+    expect(sollVorlesen("ict", "GH#5330 ist jetzt gefixt.")).toBe(true);
+    // Ohne Text: altes Verhalten
+    expect(sollVorlesen("ceo")).toBe(true);
+    expect(sollVorlesen("daniel")).toBe(false);
+  });
+  it("VORLESE_FILTER enthaelt nur korrekte RegExp-Instanzen", () => {
+    expect(Array.isArray(VORLESE_FILTER)).toBe(true);
+    for (const re of VORLESE_FILTER) expect(re).toBeInstanceOf(RegExp);
   });
 });
 

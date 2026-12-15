@@ -81,7 +81,7 @@ function merkeVorgelesen(rows: Eintrag[]): void {
 export function startNachholen(rows: Eintrag[], now = Date.now()): Eintrag[] {
   const seit = lastSpoken();
   return rows
-    .filter((r) => sollVorlesen(r.von) && toMs(r.zeit) > seit && now - toMs(r.zeit) < NACHHOLEN_MS)
+    .filter((r) => sollVorlesen(r.von, r.text) && toMs(r.zeit) > seit && now - toMs(r.zeit) < NACHHOLEN_MS)
     .sort((a, b) => toMs(a.zeit) - toMs(b.zeit))
     .slice(-NACHHOLEN_MAX);
 }
@@ -106,7 +106,7 @@ export function useCeoFeed(client: Pick<ChatClient, "verlauf"> | null, onCeo?: (
           const key = `${toMs(r.zeit)}|${r.von}|${r.text}`;
           if (seen.has(key)) continue;
           seen.add(key);
-          if (!first && sollVorlesen(r.von)) onCeoRef.current?.(r);
+          if (!first && sollVorlesen(r.von, r.text)) onCeoRef.current?.(r);
         }
         for (const r of nachholen) onCeoRef.current?.(r);
         merkeVorgelesen(rows);

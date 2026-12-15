@@ -27,9 +27,32 @@ export function istDaniel(von: string): boolean {
   return ["daniel", "du", "user", "ich", "human", "nutzer"].includes(von.trim().toLowerCase());
 }
 
-/** Vorgelesen wird, was ein Agent sagt: nicht Daniels eigene Worte und nicht die Schnellmodell-Bestaetigung ("vorab"). */
-export function sollVorlesen(von: string): boolean {
-  return !istDaniel(von) && von.trim().toLowerCase() !== "vorab";
+/**
+ * Fehlermeldungen und Platzhalter, die NICHT vorgelesen werden sollen.
+ * Solche Texte kommen als Agent-Nachricht an, sind aber keine inhaltliche Antwort
+ * (GH#5330: "ICT hat nicht geantwortet", "Verbindung unterbrochen" usw.).
+ */
+export const VORLESE_FILTER: RegExp[] = [
+  /\bhat nicht geantwortet\b/i,
+  /\bverbindung (unter|ab)brochen\b/i,
+  /\bNetzwerkfehler\b/i,
+  /\bKeine Verbindung\b/i,
+  /\bTimeout\b.*\bAgent\b/i,
+  /\bFehler beim Laden\b/i,
+  /\bantwortet (dir |euch )?gleich\b/i,
+  /\bkommt (sofort |gleich )?zur(ück|uck)\b/i,
+  /\bist gerade beschäftigt\b/i,
+  /\bbite einen Moment\b/i,
+  /\beinen Augenblick bitte\b/i,
+];
+
+/** Vorgelesen wird, was ein Agent sagt: nicht Daniels eigene Worte, nicht die Schnellmodell-Bestaetigung
+ *  ("vorab") und keine Fehler-Platzhalter (GH#5330, GH#5331). */
+export function sollVorlesen(von: string, text?: string): boolean {
+  if (istDaniel(von)) return false;
+  if (von.trim().toLowerCase() === "vorab") return false;
+  if (text && VORLESE_FILTER.some((re) => re.test(text))) return false;
+  return true;
 }
 
 export function normKanal(k: string): string {
