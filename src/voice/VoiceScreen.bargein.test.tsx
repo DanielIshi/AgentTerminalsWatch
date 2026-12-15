@@ -35,6 +35,10 @@ vi.mock("../home/Home", () => ({
 }));
 import VoiceScreen from "./VoiceScreen";
 
+// ATW#11: jede Ausgabe-Attrappe (play) hat ein eigenes Pegel-Intervall; mehrere Zuege je Test
+// ueberschrieben onEnd, die frueheren Intervalle liefen bis nach dem Abbau von jsdom weiter
+// ("window is not defined"). Alle merken, alle im afterEach beenden.
+const enden = new Set<() => void>();
 let onEnd: () => void = () => {};
 beforeEach(() => {
   f.mics.length = 0;
@@ -44,12 +48,14 @@ beforeEach(() => {
   f.runTurn.mockImplementation(async () => ({ gestreamt: false, audio_b64: "eA==", audio_mime: "audio/mpeg", latenz: {} }));
   f.play.mockImplementation((_b: string, _m: string, o: any) => new Promise<void>((r) => {
     const iv = setInterval(() => o.onLevel(0.15), 20);
-    onEnd = () => (clearInterval(iv), r());
+    const ende = () => (clearInterval(iv), enden.delete(ende), r());
+    enden.add(ende);
+    onEnd = ende;
   }));
 });
 afterEach(() => {
   cleanup();
-  onEnd();
+  [...enden].forEach((e) => e());
   localStorage.clear();
   vi.clearAllMocks();
 });
