@@ -6,43 +6,21 @@
  */
 import React, { useEffect, useState } from "react";
 import type { AgentInfo, ServerInfo } from "./api";
-import { fetchAgents, fetchServers, killAgent, respawnAgent } from "./api";
+import { fetchAgents, fetchServers } from "./api";
 import { AgentStatusBadge } from "./AgentStatusBadge";
 import { useDeadAgentAlert } from "./useDeadAgentAlert";
 import { useKpiAlert, buildKpiSummary } from "./useKpiAlert";
 import type { AgentWithCommits } from "./useKpiAlert";
 import { useServerFilter } from "./useServerFilter";
 
-function AgentRow({
-  agent,
-  onKill,
-  onRespawn,
-}: {
-  agent: AgentInfo;
-  onKill: (name: string) => void;
-  onRespawn: (name: string) => void;
-}) {
+// GH#5342: Kill/Respawn entfernt -- auf dem Geraet gibt es dafuer keinen Weg
+// (nur GET /api/atw/agents|servers ueber SPRACHE, api.ts).
+function AgentRow({ agent }: { agent: AgentInfo }) {
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 0", borderBottom: "1px solid #333" }}>
       <AgentStatusBadge state={agent.state} />
       <span style={{ flex: 1 }}>{agent.name}</span>
       <span style={{ color: "#888", fontSize: 12 }}>{agent.server}</span>
-      {agent.state !== "DEAD" && (
-        <button
-          onClick={() => onKill(agent.name)}
-          style={{ fontSize: 11, padding: "2px 6px", background: "#7f1d1d", color: "#fca5a5", border: "none", borderRadius: 3, cursor: "pointer" }}
-        >
-          Kill
-        </button>
-      )}
-      {agent.state === "DEAD" && (
-        <button
-          onClick={() => onRespawn(agent.name)}
-          style={{ fontSize: 11, padding: "2px 6px", background: "#14532d", color: "#86efac", border: "none", borderRadius: 3, cursor: "pointer" }}
-        >
-          Respawn
-        </button>
-      )}
     </div>
   );
 }
@@ -90,23 +68,6 @@ export default function App() {
     };
   }, []);
 
-  const handleKill = async (name: string) => {
-    try {
-      await killAgent(name);
-      alert(`Kill queued for ${name}`);
-    } catch {
-      alert(`Kill failed for ${name}`);
-    }
-  };
-
-  const handleRespawn = async (name: string) => {
-    try {
-      await respawnAgent(name);
-      alert(`Respawn queued for ${name}`);
-    } catch {
-      alert(`Respawn failed for ${name}`);
-    }
-  };
 
   const displayAgents = filteredAgents.filter((a) =>
     textFilter ? a.name.toLowerCase().includes(textFilter.toLowerCase()) : true
@@ -172,7 +133,7 @@ export default function App() {
 
       {/* Agent list */}
       {displayAgents.map((a) => (
-        <AgentRow key={a.name} agent={a} onKill={handleKill} onRespawn={handleRespawn} />
+        <AgentRow key={a.name} agent={a} />
       ))}
 
       {displayAgents.length === 0 && (
