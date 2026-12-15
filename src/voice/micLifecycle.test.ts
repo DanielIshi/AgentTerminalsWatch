@@ -187,3 +187,22 @@ describe("watchAppActivity", () => {
     expect(h.onPause).not.toHaveBeenCalled();
   });
 });
+
+// GH#5279: AEC-Konflikt — recorder.ts muss echoCancellation/noiseSuppression/autoGainControl=false setzen
+// (vorher true → Chrome AEC dämpfte den Stream auf Stille wenn Blackbox+Recorder gleichzeitig offen)
+describe("GH#5279: getUserMedia ohne Echo-Unterdrückung (AEC/NS/AGC=false)", () => {
+  it("openMic() ruft getUserMedia mit echoCancellation:false auf (AEC-Konflikt-Fix)", async () => {
+    const getUserMedia = vi.fn(async () => {
+      const { stream } = fakeStream();
+      return stream;
+    });
+    vi.stubGlobal("navigator", { mediaDevices: { getUserMedia } });
+    await openMic();
+    expect(getUserMedia).toHaveBeenCalledOnce();
+    const constraints = getUserMedia.mock.calls[0][0] as MediaStreamConstraints;
+    const audio = constraints?.audio as MediaTrackConstraints;
+    expect(audio?.echoCancellation).toBe(false);
+    expect(audio?.noiseSuppression).toBe(false);
+    expect(audio?.autoGainControl).toBe(false);
+  });
+});
