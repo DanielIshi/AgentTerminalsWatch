@@ -4,22 +4,9 @@
  * (https://localhost), dort liefert der SPA-Fallback index.html statt JSON.
  */
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { resolveBaseUrl, fetchAgents, NATIVE_API_URL } from "./api";
+import { fetchAgents } from "./api";
 
 afterEach(() => vi.unstubAllGlobals());
-
-describe("resolveBaseUrl", () => {
-  it("nativ: absolute https-Adresse, nie relativ", () => {
-    expect(resolveBaseUrl(true, undefined)).toBe(NATIVE_API_URL);
-    expect(NATIVE_API_URL).toMatch(/^https:\/\/dashboard\.agentic-movers\.com\/atw-api$/);
-  });
-  it("Browser: relativ unter demselben Ursprung", () => {
-    expect(resolveBaseUrl(false, undefined)).toBe("/atw-api");
-  });
-  it("VITE_API_URL hat Vorrang", () => {
-    expect(resolveBaseUrl(true, "http://x:1")).toBe("http://x:1");
-  });
-});
 
 describe("fetchAgents bei Nicht-JSON", () => {
   it("HTML 200 -> verstaendliche Meldung, kein roher SyntaxError", async () => {

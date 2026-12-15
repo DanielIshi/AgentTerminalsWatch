@@ -8,6 +8,9 @@
  */
 
 import { Capacitor } from "@capacitor/core";
+import { Preferences } from "@capacitor/preferences";
+import { createSpracheClient, type SpracheConfig } from "./voice/api";
+import { loadSettings } from "./voice/settings";
 
 export interface AgentInfo {
   name: string;
@@ -41,19 +44,25 @@ export interface RestartResponse {
 // Jetzt relativ: die App wird unter /atw/ ausgeliefert, die API liegt unter
 // /atw-api/ auf demselben Host, hinter derselben Anmeldung.
 //
-// GH#5342: In der APK ist der Ursprung die App selbst (https://localhost). Ein relativer
-// Pfad landet dort im SPA-Fallback und liefert index.html statt JSON. Nativ daher absolut.
-export const NATIVE_API_URL = "https://dashboard.agentic-movers.com/atw-api";
+// GH#5342: In der APK ist der Ursprung die App selbst (https://localhost). Ein relativer Pfad
+// landet dort im SPA-Fallback und liefert index.html statt JSON, und die oeffentliche Adresse
+// verlangt basicauth ohne CORS. Nativ laeuft die LESE-Abfrage daher ueber SPRACHE
+// (GET /api/atw/agents|servers, Bearer-Anmeldung wie beim CEO-Feed). kill/restart/respawn nicht.
+const ENV_URL: string | undefined = (import.meta as any).env?.VITE_API_URL;
+const BASE_URL = ENV_URL ?? "/atw-api";
 
-export function resolveBaseUrl(native: boolean, envUrl: string | undefined): string {
-  if (envUrl) return envUrl;
-  return native ? NATIVE_API_URL : "/atw-api";
+let _sprache: ReturnType<typeof createSpracheClient> | null = null;
+let _cfg: SpracheConfig = { baseUrl: "", user: "", password: "" };
+
+async function _spracheClient() {
+  const s = await loadSettings(Preferences);
+  _cfg = { baseUrl: s.baseUrl, user: s.user, password: s.password };
+  return (_sprache ??= createSpracheClient(() => _cfg, fetch));
 }
 
-const BASE_URL = resolveBaseUrl(
-  Capacitor.isNativePlatform(),
-  (import.meta as any).env?.VITE_API_URL,
-);
+function _lesenViaSprache(): boolean {
+  return !ENV_URL && Capacitor.isNativePlatform();
+}
 
 async function _fetch<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE_URL}${path}`, init);
@@ -71,6 +80,7 @@ async function _fetch<T>(path: string, init?: RequestInit): Promise<T> {
 
 export function fetchAgents(state?: "ACTIVE" | "WAITING" | "DEAD"): Promise<AgentInfo[]> {
   const qs = state ? `?state=${state}` : "";
+  if (_lesenViaSprache()) return _spracheClient().then((c) => c.atwLesen<AgentInfo[]>("agents", qs));
   return _fetch<AgentInfo[]>(`/agents${qs}`);
 }
 
@@ -79,6 +89,7 @@ export function fetchAgent(name: string): Promise<AgentInfo> {
 }
 
 export function fetchServers(): Promise<ServerInfo[]> {
+  if (_lesenViaSprache()) return _spracheClient().then((c) => c.atwLesen<ServerInfo[]>("servers"));
   return _fetch<ServerInfo[]>("/servers");
 }
 

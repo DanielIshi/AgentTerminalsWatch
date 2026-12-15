@@ -362,5 +362,22 @@ export function createSpracheClient(
     return r.json();
   }
 
-  return { login, rundlauf, stt, agentText, tts, sprachStream, verlauf, dauerFeed, dauerBilder, postEvents, postBlackbox };
+  /** GH#5342: Agentenliste/Serverliste (nur Lesen) ueber SPRACHE, mit einmaliger Neuanmeldung bei 401. */
+  async function atwLesen<T>(pfad: "agents" | "servers", query = ""): Promise<T> {
+    const base = normalizeBaseUrl(getConfig().baseUrl);
+    const url = `${base}/api/atw/${pfad}${query}`;
+    const send = async () => {
+      const t = token ?? (await login());
+      return fetchFn(tag(url), { method: "GET", headers: { Authorization: `Bearer ${t}` } });
+    };
+    let r = await send();
+    if (r.status === 401) {
+      token = null;
+      r = await send();
+    }
+    if (!r.ok) throw new SpracheError(`Agentenliste ${r.status}: ${await detail(r)}`, r.status);
+    return r.json() as Promise<T>;
+  }
+
+  return { login, rundlauf, stt, agentText, tts, sprachStream, verlauf, dauerFeed, dauerBilder, postEvents, postBlackbox, atwLesen };
 }
