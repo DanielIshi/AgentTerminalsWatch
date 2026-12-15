@@ -15,7 +15,7 @@ import { loadSettings } from "./voice/settings";
 export interface AgentInfo {
   name: string;
   server: string;
-  state: "ACTIVE" | "WAITING" | "DEAD";
+  state: "ACTIVE" | "WAITING" | "DEAD" | "OFF"; // OFF: on_demand ohne Sitzung (GH#5348)
   technical_state: string;
   role: string;
   session: string | null;

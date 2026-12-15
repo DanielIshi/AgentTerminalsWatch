@@ -9,7 +9,7 @@ import type { AgentInfo, ServerInfo } from "./api";
 import { fetchAgents, fetchServers } from "./api";
 import { AgentStatusBadge } from "./AgentStatusBadge";
 import { useDeadAgentAlert } from "./useDeadAgentAlert";
-import { useKpiAlert, buildKpiSummary } from "./useKpiAlert";
+import { useKpiAlert, buildKpiSummary, kpiEingabe } from "./useKpiAlert";
 import type { AgentWithCommits } from "./useKpiAlert";
 import { useServerFilter } from "./useServerFilter";
 
@@ -35,13 +35,10 @@ export default function App() {
   const { deadCount, enabled: alertEnabled, setEnabled: setAlertEnabled } = useDeadAgentAlert(agents);
   const { activeFilter, filteredAgents, filterByServer, clearFilter } = useServerFilter(agents);
 
-  // Treat all agents as having 0 commits unless API provides commit data
-  const agentsWithCommits: AgentWithCommits[] = agents.map((a) => ({
-    ...a,
-    commits: (a as AgentWithCommits).commits ?? 0,
-  }));
-  const kpiSummary = buildKpiSummary(agentsWithCommits, 1);
-  const { alertFired } = useKpiAlert(agentsWithCommits, { commitThreshold: 1 });
+  // GH#5348: KPI nur, wenn die API Commitzahlen liefert (heute: keine)
+  const kpiAgenten: AgentWithCommits[] | null = kpiEingabe(agents);
+  const kpiSummary = buildKpiSummary(kpiAgenten ?? [], 1);
+  const { alertFired } = useKpiAlert(kpiAgenten ?? [], { commitThreshold: 1 });
 
   useEffect(() => {
     let cancelled = false;
@@ -81,7 +78,7 @@ export default function App() {
       <h2 style={{ margin: "0 0 8px" }}>AgentTerminalsWatch</h2>
 
       {/* KPI alert bar */}
-      {alertFired && kpiSummary.belowCount > 0 && (
+      {kpiAgenten !== null && alertFired && kpiSummary.belowCount > 0 && (
         <div style={{ background: "#7f1d1d", color: "#fca5a5", padding: "6px 10px", borderRadius: 4, marginBottom: 8, fontSize: 12 }}>
           ⚠ KPI below threshold: {kpiSummary.belowAgents.map((a) => a.name).join(", ")}
         </div>

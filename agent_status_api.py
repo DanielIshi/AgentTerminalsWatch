@@ -57,7 +57,7 @@ app = FastAPI(title="AgentTerminalsWatch API", version="0.1.0")
 class AgentInfo(BaseModel):
     name: str
     server: str
-    state: str           # ACTIVE | WAITING | DEAD (manager-facing)
+    state: str           # ACTIVE | WAITING | DEAD | OFF (on_demand ohne Sitzung, GH#5348)
     technical_state: str
     role: str
     session: Optional[str] = None
@@ -215,8 +215,16 @@ def _agenten_paare(ssot: dict) -> list[tuple[str, dict]]:
 def _build_agents(ssot: dict, live: dict[str, dict]) -> list[AgentInfo]:
     agents = []
     for name, agent in _agenten_paare(ssot):
+        # GH#5348: Stillgelegte gehoeren nicht in die Liste; wer nur bei Bedarf
+        # laeuft und gerade keine Sitzung hat, ist AUS, nicht tot (15.12.: 26 von
+        # 45 als DEAD, die Seite sah nach Totalausfall aus).
+        if agent.get("lifecycle") == "decommissioned":
+            continue
         live_entry = live.get(name, {})
         technical = live_entry.get("technical_state", live_entry.get("state", "unknown"))
+        state = _manager_state(technical)
+        if state == "DEAD" and agent.get("on_demand") is True:
+            state = "OFF"
         agents.append(AgentInfo(
             name=name,
             # "or" statt Default: agents.json fuehrt "server": null fuer Agenten
@@ -224,7 +232,7 @@ def _build_agents(ssot: dict, live: dict[str, dict]) -> list[AgentInfo]:
             # None, nicht "" -- und pydantic lehnt None fuer ein str-Feld ab.
             # Gemessen 06.09.2026: ValidationError, GET /agents gab 500.
             server=agent.get("server") or "",
-            state=_manager_state(technical),
+            state=state,
             technical_state=technical,
             role=agent.get("role") or "",
             session=live_entry.get("session"),

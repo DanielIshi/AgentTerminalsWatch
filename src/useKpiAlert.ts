@@ -13,6 +13,15 @@ export interface KpiSummary {
 
 // ── Pure helpers (exported for unit testing) ──────────────────────────────────
 
+/** GH#5348: Eingabe fuer die KPI-Leiste -- null, wenn die API fuer keinen
+ *  Agenten eine Commitzahl liefert. Vorher setzte App.tsx dann ueberall 0 ein
+ *  und meldete jeden Agenten als "below threshold". */
+export function kpiEingabe(agents: AgentInfo[]): AgentWithCommits[] | null {
+  const zahl = (a: AgentInfo) => (a as Partial<AgentWithCommits>).commits;
+  if (!agents.some((a) => typeof zahl(a) === "number")) return null;
+  return agents.map((a) => ({ ...a, commits: zahl(a) ?? 0 }));
+}
+
 export function agentsBelow(agents: AgentWithCommits[], threshold: number): AgentWithCommits[] {
   if (threshold <= 0) return [];
   return agents.filter((a) => a.commits < threshold);

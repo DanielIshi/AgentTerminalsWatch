@@ -4,12 +4,14 @@ const COLORS: Record<string, string> = {
   ACTIVE: "#22c55e",
   WAITING: "#f59e0b",
   DEAD: "#ef4444",
+  OFF: "#64748b",
 };
 
 const LABELS: Record<string, string> = {
   ACTIVE: "Active",
   WAITING: "Waiting",
   DEAD: "Dead",
+  OFF: "Aus (bei Bedarf)",
 };
 
 export function badgeColor(state: string): string {
