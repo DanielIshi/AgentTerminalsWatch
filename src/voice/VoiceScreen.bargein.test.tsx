@@ -117,7 +117,9 @@ it("Freihand: endet die Ausgabe von selbst, wird das Lausch-Mikrofon freigegeben
   await bisAusgabe("freihand");
   const lausch = await lauschMic();
   await act(async () => onEnd());
-  await waitFor(() => expect(phase()).toBe("listening"));
+  // ATW#11: unter Last (release.sh, 73 Dateien) dauert der Wechsel >1 s -- wie die
+  // Nachbartests 3 s statt der waitFor-Grenze von 1 s
+  await waitFor(() => expect(phase()).toBe("listening"), { timeout: 3000 });
   expect(lausch.closed).toBe(true);
   expect(f.mics[f.mics.length - 1].closed).toBe(false);
 }, 15000);
