@@ -64,7 +64,8 @@ export const DEFAULT_VAD: VadConfig = {
 };
 
 /** Tipp/Wachwort: endet schon nach 1,3 s Stille. */
-export const TIPP_VAD: VadConfig = { ...DEFAULT_VAD, silenceMs: 1300 };
+// Kuerzere Schlagdauer als im Freihand-Modus: bei 1,3 s Stille wuerden 400 ms kurz gesprochene Woerter als Laerm zaehlen (ATW#12).
+export const TIPP_VAD: VadConfig = { ...DEFAULT_VAD, silenceMs: 1300, burstMinMs: 200 };
 
 export interface Vad {
   step(level: number, frameMs: number): VadEvent;
