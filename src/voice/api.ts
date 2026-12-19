@@ -8,7 +8,28 @@ import { VERLAUF_MAX } from "../chat/verlauf";
 import registry from "./agents.json";
 import { laufzeit } from "../buildInfo";
 
+/** Messfelder des Dienstes zu einem Ton (POST /api/stt, ATW#12). Fehlen sie, gibt es sie nicht: nie geraten. */
+export interface SttMessung {
+  stille_am_ende_s: number;
+  tonlaenge_s: number;
+  sprache_s: number;
+}
+
+/** Alle drei Felder muessen endliche Zahlen sein, sonst keine Messung. */
+export function liesMessung(j: unknown): SttMessung | undefined {
+  const o = j as Partial<Record<keyof SttMessung, unknown>> | null | undefined;
+  const a = o?.stille_am_ende_s;
+  const b = o?.tonlaenge_s;
+  const c = o?.sprache_s;
+  if ([a, b, c].every((v) => typeof v === "number" && Number.isFinite(v))) {
+    return { stille_am_ende_s: a as number, tonlaenge_s: b as number, sprache_s: c as number };
+  }
+  return undefined;
+}
+
 export class SpracheError extends Error {
+  /** Bei 422 von /api/stt: Messung des Tons trotz fehlender Sprache (Laerm). */
+  messung?: SttMessung;
   constructor(message: string, public status?: number) {
     super(message);
     this.name = "SpracheError";
@@ -177,14 +198,19 @@ export function createSpracheClient(
       token = null;
       r = await send();
     }
-    if (!r.ok) throw new SpracheError(`Sprachdienst ${r.status}: ${await detail(r)}`, r.status);
+    if (!r.ok) {
+      const messung = r.status === 422 ? liesMessung(await r.clone().json().catch(() => undefined)) : undefined;
+      const e = new SpracheError(`Sprachdienst ${r.status}: ${await detail(r)}`, r.status);
+      e.messung = messung;
+      throw e;
+    }
     return r;
   }
 
   /** Stufe 1: Audio -> Text, sofort. 404 heisst: Dienst kennt nur den Ein-Schritt-Weg. */
-  async function stt(audio: Blob): Promise<{ text: string; dauer_stt_s?: number }> {
+  async function stt(audio: Blob): Promise<{ text: string; dauer_stt_s?: number } & Partial<SttMessung>> {
     const j = await (await postRetry("/api/stt", audio, audio.type || "application/octet-stream")).json();
-    return { text: String(j?.text ?? ""), dauer_stt_s: j?.dauer_stt_s };
+    return { text: String(j?.text ?? ""), dauer_stt_s: j?.dauer_stt_s, ...liesMessung(j) };
   }
 
   /** Stufe 2: Text -> Antworttext. */
