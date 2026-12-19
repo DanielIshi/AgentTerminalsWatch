@@ -29,6 +29,7 @@ import { AudioQueue, type AudioChunk } from "./audioQueue";
 import type { OrbState } from "../home/Orb";
 import { defaultBaseUrl, loadSettings, saveSettings, type MicMode, type VoiceMode, type VoiceSettings } from "./settings";
 import { createVad, DEFAULT_VAD } from "./vad";
+import { createRauschBremse } from "./rauschBremse";
 import { entscheideStoppwort } from "./stoppwort";
 import { beimTippen } from "./tippen";
 import { wachwortSoll } from "./micMode";
@@ -133,6 +134,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   const extSpeakRef = useRef(false);
   extSpeakRef.current = externalSpeaking;
   // ATW#12 B: der Vorleser spricht. Waehrenddessen oeffnet keine Freihand-Runde das Mikrofon (Eigenecho wurde als Daniels Nachricht gesendet).
+  const bremse = useRef(createRauschBremse()).current; // ATW#12: Laerm ohne Sprache hebt die Einsatzschwelle der naechsten Runde
   const suspendRef = useRef(false);
   suspendRef.current = suspendListening;
   const liveRef = useRef<LiveSession | null>(null);
@@ -519,7 +521,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
       }
       if (timerRef.current !== null || !freihandRef.current) return; // laeuft schon (z.B. nach Tipp-Stopp)
       // Unterbrochen: es wird schon gesprochen, die Aufnahme laeuft sofort (sonst hielte die VAD die Stimme fuers Grundrauschen).
-      const vad = createVad(DEFAULT_VAD, { sprichtSchon: !!unterbrochen, noiseStart: unterbrochen?.rauschen });
+      const vad = createVad(bremse.config(DEFAULT_VAD), { sprichtSchon: !!unterbrochen, noiseStart: unterbrochen?.rauschen });
       mic.start();
       setPhase(unterbrochen ? "recording" : "listening");
       if (unterbrochen) startLive();
@@ -559,6 +561,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
           forceStopRef.current = false;
           stopTimer();
           if (!shouldSend) { // discard
+            bremse.rundeEnde("verworfen");
             mic.cancel();
             void abortLive();
             void startFreihandRunde();
@@ -725,6 +728,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
           },
         });
         netzFehler.current = false; // der Server ist erreichbar: ab jetzt wieder der Online-Weg
+        if (!typed && !ausOutbox && sttText) bremse.rundeEnde("text"); // ATW#12: es wurde gesprochen, Einsatzschwelle zurueck auf normal
         if (!gueltig()) {
           // ATW#11: War dieser Zug direkt abgebrochen? Dann nicht-gestreamtes Audio einparken.
           if (parkingForTurnRef.current === my && r.audio_b64) {
@@ -754,6 +758,8 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
         }
       } catch (e) {
         if (!gueltig()) return;
+        // ATW#12: aufgenommen, aber kein Text verstanden (Laerm): naechste Runde braucht lautere Sprache zum Einsatz.
+        if (!typed && !ausOutbox && !sttText && !istNetzFehler(e)) bremse.rundeEnde("leer");
         // Netz weg mitten in der Sitzung: Text aufheben, die naechste Aufnahme laeuft offline.
         if (istNetzFehler(e)) {
           netzFehler.current = true;
