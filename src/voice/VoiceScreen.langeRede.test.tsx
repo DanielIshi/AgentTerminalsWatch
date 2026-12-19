@@ -56,6 +56,7 @@ const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
 beforeEach(() => {
+  vi.useFakeTimers(); // vor dem Rendern: auch die Intervalle der Komponente laufen auf der nachgestellten Zeit
   mics.length = 0;
   ereignisse = [];
   sttAnfragen = 0;
@@ -67,12 +68,12 @@ beforeEach(() => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
-      if (url.endsWith("/api/auth/login")) return json(200, { token: "t" });
-      if (url.endsWith("/api/sprache/events")) {
+      if (url.includes("/api/auth/login")) return json(200, { token: "t" });
+      if (url.includes("/api/sprache/events")) {
         ereignisse.push(...(JSON.parse(String(init?.body)).events as Ereignis[]));
         return json(200, { ok: true });
       }
-      if (url.endsWith("/api/stt")) {
+      if (url.includes("/api/stt")) {
         sttAnfragen++;
         const tonS = (Date.now() - t0) / 1000;
         return json(200, { text: "und weiter", ...(sttFelder ? sttFelder(tonS) : {}) });
@@ -89,14 +90,16 @@ afterEach(() => {
 });
 
 const orb = () => document.querySelector(".orb-hit") as HTMLElement;
-const vor = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+// in kleinen Schritten, je einer in act: sonst rendert React erst am Ende und phaseRef bliebe die ganze Zeit alt
+const vor = async (ms: number) => {
+  for (let t = 0; t < ms; t += 250) await act(async () => void (await vi.advanceTimersByTimeAsync(Math.min(250, ms - t))));
+};
 const ende = () => ereignisse.find((e) => e.mode === "aufnahme" && e.event === "ende");
 const gesendet = () => mics.some((m) => m.stop.mock.calls.length > 0);
 
 async function starteFreihand() {
   render(<VoiceScreen suspendListening={false} />);
-  await screen.findByTestId("listen-state");
-  vi.useFakeTimers(); // erst jetzt: findBy/waitFor vertragen sich nicht mit nachgestellter Zeit
+  await vor(50); // kein findBy: waitFor haengt an nachgestellter Zeit
   await act(async () => {
     fireEvent.pointerDown(orb(), { pointerId: 1 });
     fireEvent.pointerUp(orb(), { pointerId: 1 });
@@ -154,11 +157,57 @@ describe("ATW#12 lange Rede im Freihand-Modus", () => {
     expect(ende()!.dauer_s!).toBeLessThan(26);
   }, 60000);
 
-  it("Der Phasen-Waechter setzt eine Aufnahme unter der harten Grenze nicht zurueck", async () => {
+
+});
+
+describe("ATW#12 lange Rede im Modus Manuell: Halten und Tipp", () => {
+  const manuell = () => localStorage.setItem("CapacitorStorage.voice.micMode", "manuell");
+  const aufnehmend = () => mics.some((m) => m.start.mock.calls.length > 0);
+
+  it("Halten: der Phasen-Waechter setzt eine laengere Aufnahme nicht zurueck; bei der harten Grenze endet sie (grenze_hart, halten)", async () => {
+    manuell();
+    render(<VoiceScreen suspendListening={false} />);
+    await vor(50);
+    await act(async () => void fireEvent.pointerDown(orb(), { pointerId: 1 }));
+    await vor(100);
+    expect(aufnehmend()).toBe(true);
+    await vor(100_000);
+    expect(ereignisse.filter((e) => e.mode === "watchdog"), "Halten wurde nach 60 s vom Waechter abgeschnitten").toEqual([]);
+    expect(gesendet()).toBe(false);
+    await vor(85_000);
+    await vor(2500);
+    expect(ende()).toMatchObject({ grund: "grenze_hart", modus: "halten" });
+    expect(gesendet()).toBe(true);
+  }, 60000);
+
+  it("Tipp: ohne Serverfelder endet die Aufnahme bei 60 s (grenze60, tipp), mit Sprache im Dienst laeuft sie weiter", async () => {
+    manuell();
+    sttFelder = null;
+    render(<VoiceScreen suspendListening={false} />);
+    await vor(50);
+    await act(async () => {
+      fireEvent.pointerDown(orb(), { pointerId: 1 });
+      fireEvent.pointerUp(orb(), { pointerId: 1 });
+    });
+    await vor(100);
+    expect(aufnehmend()).toBe(true);
+    await vor(63_000);
+    expect(gesendet()).toBe(true);
+    await vor(2500);
+    expect(ende()).toMatchObject({ grund: "grenze60", modus: "tipp" });
+  }, 60000);
+
+  it("Tipp: bestaetigt der Dienst Sprache, laeuft die Aufnahme ueber 60 s", async () => {
+    manuell();
     sttFelder = (tonS) => ({ stille_am_ende_s: 0, tonlaenge_s: tonS, sprache_s: tonS });
-    await starteFreihand();
-    await vor(130_000);
-    expect(ereignisse.filter((e) => e.mode === "watchdog")).toEqual([]);
-    expect(sttAnfragen).toBeGreaterThan(5);
+    render(<VoiceScreen suspendListening={false} />);
+    await vor(50);
+    await act(async () => {
+      fireEvent.pointerDown(orb(), { pointerId: 1 });
+      fireEvent.pointerUp(orb(), { pointerId: 1 });
+    });
+    await vor(100);
+    await vor(90_000);
+    expect(gesendet()).toBe(false);
   }, 60000);
 });
