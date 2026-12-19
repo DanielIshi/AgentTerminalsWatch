@@ -38,6 +38,7 @@ import { MicModeBar } from "./MicModeBar";
 import { createBrowserWakeController } from "./wakeword/browser";
 import type { WakeController, WakeState } from "./wakeword/controller";
 import { starteServerTeiltext } from "./serverTeiltext";
+import { ENDE_HART_MS, entscheideAufnahmeEnde, type EndeEntscheidung, type EndeGrund, type ServerMessung } from "./aufnahmeEnde";
 
 // Android-SpeechRecognizer neben MediaRecorder nimmt der Aufnahme das Mikrofon (Daniel 04.12.).
 export const GERAETE_ERKENNUNG_PARALLEL = false;
@@ -159,6 +160,13 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   /** Cleanup-Funktion fuer den Interrupt-Hoerer waehrend der Wiedergabe. */
   const interruptCleanupRef = useRef<(() => void) | null>(null);
   const tapRecording = useRef(false); // Aufnahme per Tipp/Wachwort gestartet: der naechste Tipp sendet
+  // ATW#12 lange Rede: Aufnahme-Ende nach Serverfeldern (aufnahmeEnde.ts). Eine Laufnummer je Aufnahme, damit
+  // Antworten einer frueheren Aufnahme nie zaehlen.
+  const endeId = useRef(0);
+  const endeStartMs = useRef(0);
+  const endeLaengeMs = useRef(0); // Dauer der letzten beendeten Aufnahme: bestimmt, wie lange "sending" dauern darf
+  const endeMessungen = useRef<ServerMessung[]>([]);
+  const endeGrundVorgabe = useRef<EndeGrund | null>(null); // gesetzt, wenn die App (nicht der Nutzer) eine gehaltene Aufnahme beendet
   const tapAutoVadIv = useRef<number | null>(null); // Auto-VAD-Interval fuer Tap/Wachwort
   const resumeChunks = useRef<AudioChunk[] | null>(null); // gespeicherte Chunks fuer Weiterhoeren nach Barge-in
   const parkingForTurnRef = useRef<number | null>(null); // ATW#11: Zug-ID des abgebrochenen Zugs, dessen Antwort eingeparkt wird
@@ -245,8 +253,8 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
       const stuck = Date.now() - phaseTs.current;
       const p = phaseRef.current;
       const limit =
-        p === "recording" ? 60_000 :
-        p === "sending"   ? 30_000 :  // 14.12.2026: 90s war zu lang; 30s reicht fuer normale Runden
+        p === "recording" ? ENDE_HART_MS + 15_000 : // ATW#12: unter der harten Grenze nie zuruecksetzen (vorher 60 s: schnitt auch Halten ab)
+        p === "sending"   ? 30_000 + Math.round(endeLaengeMs.current * 0.5) :  // 14.12.2026: 90s war zu lang; ATW#12: lange Rede braucht laenger (STT fuer 180 s Ton gemessen 31 s)
         p === "playing"   ? 120_000 : 0;
       if (limit && stuck > limit) {
         logEvent("watchdog", "reset", { phase: p, stuck_ms: stuck });
@@ -290,6 +298,29 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     return micSession.ensure();
   }, []);
 
+  /** Neue Aufnahme beginnt (mic.start() steht an): Uhr und Laufnummer, alte Serverantworten verfallen. */
+  const neueAufnahme = () => {
+    endeId.current += 1;
+    endeStartMs.current = Date.now();
+    endeMessungen.current = [];
+  };
+  /** Entscheidung der reinen Funktion, mit den Antworten DIESER Aufnahme. */
+  const pruefeEnde = (pegelStop: boolean): EndeEntscheidung => {
+    const jetztMs = Date.now();
+    return entscheideAufnahmeEnde({
+      aufnahmeId: endeId.current,
+      aufnahmeMs: jetztMs - endeStartMs.current,
+      jetztMs,
+      pegelStop,
+      messungen: endeMessungen.current,
+    });
+  };
+  /** Ereignisprotokoll: wodurch endete die Aufnahme, und wie lange war sie. */
+  const loggeEnde = (grund: EndeGrund, modus: "freihand" | "tipp" | "halten") => {
+    endeLaengeMs.current = Date.now() - endeStartMs.current;
+    logEvent("aufnahme", "ende", { grund, modus, dauer_s: Math.round((endeLaengeMs.current / 1000) * 10) / 10 });
+  };
+
   // Live-Transkript auf dem Geraet (SpeechRecognizer). Laeuft neben der Aufnahme; ohne Erkenner
   // (Browser, alte APK) bleibt es aus und die Server-Erkennung gilt allein.
   const startLive = () => {
@@ -311,14 +342,28 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     // bisherigen Ton. Geraete-Teiltext (falls vorhanden) hat Vorrang, solange er laenger ist.
     teilStopRef.current?.();
     const mic = micSession.current;
+    const aufnahmeId = endeId.current;
     teilStopRef.current = mic
-      ? starteServerTeiltext(mic, client, (t) => {
-          if (t.length >= liveTextRef.current.length) {
-            liveTextRef.current = t;
-            setLiveText(t);
-            setLiveHint("");
-          }
-        })
+      ? starteServerTeiltext(
+          mic,
+          client,
+          (t) => {
+            if (t.length >= liveTextRef.current.length) {
+              liveTextRef.current = t;
+              setLiveText(t);
+              setLiveHint("");
+            }
+          },
+          undefined,
+          undefined,
+          (m) => {
+            if (aufnahmeId !== endeId.current) return; // Antwort einer frueheren Aufnahme
+            endeMessungen.current = [
+              ...endeMessungen.current.slice(-19),
+              { aufnahmeId, empfangenMs: Date.now(), dauerMs: m.dauerMs, stilleAmEndeS: m.stille_am_ende_s, tonlaengeS: m.tonlaenge_s, spracheS: m.sprache_s },
+            ];
+          },
+        )
       : null;
     // Daniel 04.12.: Von 35 s Sprache kam nur der erste Satz an. Teiltexte belegen es: Die Aufnahme
     // wuchs (100 -> 246 KB), der erkannte Text nicht -- nach dem Start der Android-Erkennung
@@ -522,6 +567,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
       if (timerRef.current !== null || !freihandRef.current) return; // laeuft schon (z.B. nach Tipp-Stopp)
       // Unterbrochen: es wird schon gesprochen, die Aufnahme laeuft sofort (sonst hielte die VAD die Stimme fuers Grundrauschen).
       const vad = createVad(bremse.config(DEFAULT_VAD), { sprichtSchon: !!unterbrochen, noiseStart: unterbrochen?.rauschen });
+      neueAufnahme();
       mic.start();
       setPhase(unterbrochen ? "recording" : "listening");
       if (unterbrochen) startLive();
@@ -556,8 +602,12 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
           if (autoResumeTimerRef.current) { clearTimeout(autoResumeTimerRef.current); autoResumeTimerRef.current = null; }
           setPhase("recording");
           startLive();
-        } else if (ev === "stop" || ev === "discard" || forceStopRef.current) {
-          const shouldSend = ev === "stop" || forceStopRef.current;
+        } else if (ev === "stop" || ev === "discard" || forceStopRef.current || (phaseRef.current === "recording" && pruefeEnde(false).ende)) {
+          // ATW#12: Grund des Endes (Pegel-VAD, Server ab 60 s, Grenze 60 s, harte Grenze, Endwort)
+          const entscheidung = pruefeEnde(ev === "stop");
+          const nutzer = forceStopRef.current;
+          const shouldSend = entscheidung.ende || nutzer;
+          if (shouldSend) loggeEnde(nutzer && !entscheidung.ende ? "nutzer" : (entscheidung.grund ?? "pegel"), "freihand");
           forceStopRef.current = false;
           stopTimer();
           if (!shouldSend) { // discard
@@ -831,6 +881,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   /** Startet die Aufnahme (Halten, Tipp, Wachwort): derselbe Weg, genau einmal. */
   const beginRecording = (mic: Mic) => {
     if (phaseRef.current === "recording") return;
+    neueAufnahme();
     mic.start();
     holdStart.current = Date.now();
     phaseRef.current = "recording";
@@ -841,6 +892,12 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
       const lvl = mic.level();
       setLevel(lvl);
       watchLevel(lvl);
+      // Halten: der Nutzer bestimmt das Ende; nur die harte Grenze (mehr nimmt der Dienst nicht an) beendet von selbst.
+      // Tipp hat seine eigene Schleife (tapAutoVadIv) mit der vollen Entscheidung.
+      if (!tapRecording.current && Date.now() - endeStartMs.current >= ENDE_HART_MS) {
+        endeGrundVorgabe.current = "grenze_hart";
+        void holdUp();
+      }
     }, FRAME_MS);
   };
 
@@ -867,9 +924,10 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
       const capMic = mic;
       let autoSentOrDiscarded = false;
       const autoVad = createVad(TIPP_VAD);
-      const doAutoSend = async () => {
+      const doAutoSend = async (grund: EndeGrund = "pegel") => {
         if (autoSentOrDiscarded) return;
         autoSentOrDiscarded = true;
+        loggeEnde(grund, "tipp");
         tapRecording.current = false;
         stopTimer();
         setLevel(0);
@@ -896,12 +954,13 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
         const lastWord = (liveTextRef.current.trim().toLowerCase().split(/\s+/).pop() ?? "");
         if (lastWord === "ende" || lastWord === "over") {
           clearInterval(tapAutoVadIv.current!); tapAutoVadIv.current = null;
-          void doAutoSend(); return;
+          void doAutoSend("nutzer"); return;
         }
         const ev = autoVad.step(capMic.level(), FRAME_MS);
-        if (ev === "stop") {
+        const entscheidung = pruefeEnde(ev === "stop");
+        if (entscheidung.ende) {
           clearInterval(tapAutoVadIv.current!); tapAutoVadIv.current = null;
-          void doAutoSend();
+          void doAutoSend(entscheidung.grund);
         } else if (ev === "discard") {
           clearInterval(tapAutoVadIv.current!); tapAutoVadIv.current = null;
           autoSentOrDiscarded = true;
@@ -916,6 +975,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
 
   const holdUp = async () => {
     if (tapAutoVadIv.current !== null) { clearInterval(tapAutoVadIv.current); tapAutoVadIv.current = null; }
+    const warTipp = tapRecording.current;
     tapRecording.current = false;
     if (phaseRef.current !== "recording") return;
     stopTimer();
@@ -957,6 +1017,8 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
       return;
     }
     setInfo("");
+    loggeEnde(endeGrundVorgabe.current ?? "nutzer", warTipp ? "tipp" : "halten");
+    endeGrundVorgabe.current = null;
     const finalizing = ++turnRef.current;
     const startedAtMs = Date.now();
     phaseRef.current = "sending";
