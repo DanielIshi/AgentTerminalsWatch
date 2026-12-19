@@ -132,6 +132,9 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   const teilStopRef = useRef<(() => void) | null>(null);
   const extSpeakRef = useRef(false);
   extSpeakRef.current = externalSpeaking;
+  // ATW#12 B: der Vorleser spricht. Waehrenddessen oeffnet keine Freihand-Runde das Mikrofon (Eigenecho wurde als Daniels Nachricht gesendet).
+  const suspendRef = useRef(false);
+  suspendRef.current = suspendListening;
   const liveRef = useRef<LiveSession | null>(null);
   // Offline-Erkennung (sherpa-onnx): gilt ohne Netz oder nach einem Netzfehler; nur Text geht ueber die Leitung.
   const offlineRef = useRef<LiveSession | null>(null);
@@ -257,7 +260,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
         if (freihandRef.current) void startFreihandRunde();
       }
       // Freihand aktiv, idle, kein VAD-Timer → Runde neu starten
-      if (freihandRef.current && p === "idle" && timerRef.current === null) {
+      if (freihandRef.current && p === "idle" && timerRef.current === null && !suspendRef.current) {
         logEvent("watchdog", "freihand_restart", {});
         void startFreihandRunde();
       }
@@ -478,6 +481,17 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
 
   const startFreihandRunde = useCallback(async (unterbrochen?: { rauschen: number }) => {
     if (!freihandRef.current) return;
+    // ATW#12 B: waehrend des Vorlesens keine Runde. Der Aussetzen-Effekt startet sie danach neu (suspendedFreihand + phase idle).
+    // Ausnahme: Unterbrechen per Stimme (unterbrochen) -- da spricht Daniel schon, die Aufnahme laeuft sofort.
+    const aussetzen = () => {
+      suspendedFreihand.current = true;
+      micSession.release(); // ein von Halten/Tipp schon geoeffnetes Mikrofon bleibt waehrend des Vorlesens nicht offen
+      if (phaseRef.current === "listening") {
+        phaseRef.current = "idle";
+        setPhase("idle");
+      }
+    };
+    if (suspendRef.current && !unterbrochen) return aussetzen();
     try {
       // Ohne Netz gibt es kein VAD-Dauergespraech (Pegel-Erkennung laeuft im WebView-Mikrofon, die Offline-
       // Erkennung gehoert dem Plugin): Freihand pausiert, Tippen auf die Entitaet nimmt per Offline-Erkennung auf.
@@ -490,6 +504,11 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
         return;
       }
       const mic = await ensureMic();
+      // Das Oeffnen dauert: der Vorleser kann in der Zwischenzeit begonnen haben (02:54:25 am 19.12.). Mikrofon wieder frei.
+      if (suspendRef.current && !unterbrochen) {
+        micSession.release();
+        return aussetzen();
+      }
       // Toter Track: AudioTrack abgestorben (Android App-Wechsel, OTA, Re-Login) — neu oeffnen.
       // readyState='ended' oder muted => AnalyserNode liefert Nullpuffer => Pegel dauerhaft 0.
       if (!mic.healthy()) {
@@ -578,7 +597,8 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
       setZeigeWeiter(false);
 
       // Interrupt-Hoerer: waehrend der Wiedergabe auf Unterbrechungs-Sprache lauschen (Freihand).
-      // echoCancellation=true (recorder.ts) unterdrueckt den TTS-Lautsprecher-Echo.
+      // Keine Echounterdrueckung: recorder.ts hat echoCancellation/noiseSuppression/autoGainControl bewusst aus (GH#5279). Der Pegel hier
+      // ist deshalb nur Protokoll; unterbrochen wird per Stoppwort. (ATW#12: Der Kommentar behauptete frueher echoCancellation=true.)
       // Erkennung: 2 Frames innerhalb 400ms (nicht zwingend aufeinander) ODER 1 Frame > 1,15x Schwelle.
       // Adaptive Schwelle: Median der letzten 1 s Pegel + Offset (Hintergrundgeraeusch waehrend Wiedergabe).
       const INTERRUPT_BASISCHWELLE = 0.30;
@@ -793,7 +813,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
       // Finger schon wieder oben (Tipp): nicht mehr aufnehmen, Mikrofon sofort frei.
       if (!pressing.current) {
         // Manuell/Wachwort: der Tipp ist der Start einer Aufnahme, orbUp -> tapStart kuemmert sich darum.
-        if (settingsRef.current.micMode === "freihand" && !freihandRef.current) micSession.release(); // Freihand nutzt dieses Mikrofon schon
+        if (settingsRef.current.micMode === "freihand" && (!freihandRef.current || suspendRef.current)) micSession.release(); // Freihand nutzt dieses Mikrofon schon; waehrend des Vorlesens (ATW#12) nicht
         return;
       }
       beginRecording(mic);

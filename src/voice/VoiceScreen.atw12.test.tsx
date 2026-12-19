@@ -119,8 +119,7 @@ describe("ATW#12 B: kein Zuhoeren, solange der Vorleser spricht", () => {
     await act(async () => void (await new Promise((res) => setTimeout(res, 300))));
     expect(geoeffnet(), "Mikrofon waehrend des Vorlesens offen").toHaveLength(0);
     r.rerender(<VoiceScreen suspendListening={false} />);
-    await waitFor(() => expect(mics.length).toBe(1));
-    expect(mics[0].start).toHaveBeenCalled();
+    await waitFor(() => expect(mics.some((m) => m.start.mock.calls.length > 0)).toBe(true)); // jetzt hoert sie zu, ohne Tipp
     await waitFor(() => expect(state()).toContain("hört zu"));
   });
 });
