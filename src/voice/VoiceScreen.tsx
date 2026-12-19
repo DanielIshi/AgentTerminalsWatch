@@ -38,7 +38,8 @@ import { MicModeBar } from "./MicModeBar";
 import { createBrowserWakeController } from "./wakeword/browser";
 import type { WakeController, WakeState } from "./wakeword/controller";
 import { starteServerTeiltext } from "./serverTeiltext";
-import { ENDE_HART_MS, entscheideAufnahmeEnde, type EndeEntscheidung, type EndeGrund, type ServerMessung } from "./aufnahmeEnde";
+import { sendenGrenzeMs } from "./sendenGrenze";
+import { ENDE_HART_MS, entscheideAufnahmeEnde,type EndeEntscheidung, type EndeGrund, type ServerMessung } from "./aufnahmeEnde";
 
 // Android-SpeechRecognizer neben MediaRecorder nimmt der Aufnahme das Mikrofon (Daniel 04.12.).
 export const GERAETE_ERKENNUNG_PARALLEL = false;
@@ -169,6 +170,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   const endeGrundVorgabe = useRef<EndeGrund | null>(null); // gesetzt, wenn die App (nicht der Nutzer) eine gehaltene Aufnahme beendet
   const tapAutoVadIv = useRef<number | null>(null); // Auto-VAD-Interval fuer Tap/Wachwort
   const resumeChunks = useRef<AudioChunk[] | null>(null); // gespeicherte Chunks fuer Weiterhoeren nach Barge-in
+  const anfrageFuerZugRef = useRef<number | null>(null); // ATW#12: Zug-ID, dessen Server-Anfrage gerade laeuft (Phasen-Waechter haelt dann sending bis zur Obergrenze)
   const parkingForTurnRef = useRef<number | null>(null); // ATW#11: Zug-ID des abgebrochenen Zugs, dessen Antwort eingeparkt wird
   const [kannWeiterhoeren, setKannWeiterhoeren] = useState(false);
   const autoWeiterTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -254,13 +256,13 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
       const p = phaseRef.current;
       const limit =
         p === "recording" ? ENDE_HART_MS + 15_000 : // ATW#12: unter der harten Grenze nie zuruecksetzen (vorher 60 s: schnitt auch Halten ab)
-        p === "sending"   ? 30_000 + Math.round(endeLaengeMs.current * 0.5) :  // 14.12.2026: 90s war zu lang; ATW#12: lange Rede braucht laenger (STT fuer 180 s Ton gemessen 31 s)
+        p === "sending"   ? sendenGrenzeMs({ anfrageLaeuft: anfrageFuerZugRef.current === turnRef.current, aufnahmeMs: endeLaengeMs.current }) : // ATW#12: laeuft die Anfrage des gueltigen Zugs, gilt die Obergrenze der Dienstzeiten (sendenGrenze.ts), sonst der Grundwert (14.12.2026: 90 s war zu lang)
         p === "playing"   ? 120_000 : 0;
       if (limit && stuck > limit) {
         logEvent("watchdog", "reset", { phase: p, stuck_ms: stuck });
         // Alles abbrechen + auf idle
-        queueRef.current?.stop();
-        turnRef.current++;
+        if (p === "sending") cancelTurn(); // ATW#12: spaete Antwort wird wie nach Nutzerabbruch eingeparkt (Weiterhoeren), nicht verworfen
+        else { queueRef.current?.stop(); turnRef.current++; }
         stopTimer();
         phaseRef.current = "idle";
         setPhase("idle");
@@ -748,6 +750,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
       if (idempotenzKey) {
         await savePendingRound(pendingStore, { key: idempotenzKey, startedAt: Number(idempotenzKey) });
       }
+      anfrageFuerZugRef.current = my;
       try {
         const r = await runTurn({
           client,
@@ -832,6 +835,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
         if (!gueltig()) return;
         setError(String((e as Error).message ?? e));
       } finally {
+        if (anfrageFuerZugRef.current === my) anfrageFuerZugRef.current = null;
         // Persist+Retry: nur loeschen wenn Runde erfolgreich oder permanent gescheitert.
         // Bei Netzfehler mit bekanntem Text: pendingRound behalten fuer Retry.
         if (idempotenzKey && !behaltePendingRound) await clearPendingRound(pendingStore);
