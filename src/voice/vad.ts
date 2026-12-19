@@ -63,6 +63,9 @@ export const DEFAULT_VAD: VadConfig = {
   contFactor: 1.5,
 };
 
+/** Tipp/Wachwort: endet schon nach 1,3 s Stille. */
+export const TIPP_VAD: VadConfig = { ...DEFAULT_VAD, silenceMs: 1300 };
+
 export interface Vad {
   step(level: number, frameMs: number): VadEvent;
   reset(): void;

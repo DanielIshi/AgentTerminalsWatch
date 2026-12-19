@@ -28,7 +28,7 @@ import { createBargeIn } from "./bargeIn";
 import { AudioQueue, type AudioChunk } from "./audioQueue";
 import type { OrbState } from "../home/Orb";
 import { defaultBaseUrl, loadSettings, saveSettings, type MicMode, type VoiceMode, type VoiceSettings } from "./settings";
-import { createVad, DEFAULT_VAD } from "./vad";
+import { createVad, DEFAULT_VAD, TIPP_VAD } from "./vad";
 import { createRauschBremse } from "./rauschBremse";
 import { entscheideStoppwort } from "./stoppwort";
 import { beimTippen } from "./tippen";
@@ -866,7 +866,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
       // Tap/Wachwort: VAD-basiertes Auto-Ende (1.3 s Stille, 60 s Obergrenze)
       const capMic = mic;
       let autoSentOrDiscarded = false;
-      const autoVad = createVad({ ...DEFAULT_VAD, silenceMs: 1300 }, {});
+      const autoVad = createVad(TIPP_VAD);
       const doAutoSend = async () => {
         if (autoSentOrDiscarded) return;
         autoSentOrDiscarded = true;
