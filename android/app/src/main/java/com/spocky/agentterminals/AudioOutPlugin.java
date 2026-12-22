@@ -1,6 +1,7 @@
 package com.spocky.agentterminals;
 
 import android.content.Context;
+import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 
 import com.getcapacitor.JSObject;
@@ -32,8 +33,11 @@ public class AudioOutPlugin extends Plugin {
         try {
             if (modeBefore != AudioManager.MODE_NORMAL) {
                 am.setMode(AudioManager.MODE_NORMAL); // Kommunikationsmodus verlassen
-                if (!speakerBefore && !am.isWiredHeadsetOn() && !am.isBluetoothA2dpOn()) am.setSpeakerphoneOn(true);
             }
+            // AgentTerminalsWatch#13: Lautsprecher nur ohne Kopfhoerer -- und mit Kopfhoerer
+            // zuruecknehmen, sonst bleibt ein frueher erzwungener Lautsprecher stehen.
+            boolean lautsprecher = lautsprecherErzwingen(ausgabeTypen(am));
+            if (am.isSpeakerphoneOn() != lautsprecher) am.setSpeakerphoneOn(lautsprecher);
             if (mutedBefore) am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0);
         } catch (Exception e) {
             o.put("fehler", String.valueOf(e.getMessage()));
@@ -46,7 +50,39 @@ public class AudioOutPlugin extends Plugin {
         o.put("musicMax", am.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
         o.put("voiceVol", am.getStreamVolume(AudioManager.STREAM_VOICE_CALL));
         o.put("speaker", am.isSpeakerphoneOn());
-        o.put("headset", am.isWiredHeadsetOn() || am.isBluetoothA2dpOn());
+        o.put("speakerBefore", speakerBefore);
+        o.put("headset", !lautsprecherErzwingen(ausgabeTypen(am)));
         call.resolve(o);
+    }
+
+    /** Typen aller aktuellen Ausgabegeraete (AudioDeviceInfo.TYPE_*). */
+    static int[] ausgabeTypen(AudioManager am) {
+        AudioDeviceInfo[] geraete = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS);
+        int[] typen = new int[geraete.length];
+        for (int i = 0; i < geraete.length; i++) typen[i] = geraete[i].getType();
+        return typen;
+    }
+
+    /**
+     * true = kein Kopfhoerer da, die Ausgabe soll ueber den Lautsprecher statt den Hoerer gehen.
+     * Jedes Kopfhoerer-Profil zaehlt: A2DP, HFP/SCO, LE-Audio (26/27 ab API 31), Kabel, USB.
+     * isBluetoothA2dpOn() allein erkannte HFP- und LE-Kopfhoerer nicht (AgentTerminalsWatch#13).
+     */
+    static boolean lautsprecherErzwingen(int[] typen) {
+        for (int t : typen) {
+            switch (t) {
+                case AudioDeviceInfo.TYPE_BLUETOOTH_A2DP:
+                case AudioDeviceInfo.TYPE_BLUETOOTH_SCO:
+                case AudioDeviceInfo.TYPE_WIRED_HEADSET:
+                case AudioDeviceInfo.TYPE_WIRED_HEADPHONES:
+                case AudioDeviceInfo.TYPE_USB_HEADSET:
+                case 26: // TYPE_BLE_HEADSET
+                case 27: // TYPE_BLE_SPEAKER
+                    return false;
+                default:
+                    break;
+            }
+        }
+        return true;
     }
 }
