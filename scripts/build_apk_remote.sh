@@ -19,6 +19,6 @@ npm ci --no-audit --no-fund
 APP_COMMIT="$COMMIT" npx vite build
 test "$(python3 -c 'import json;print(json.load(open("dist/version.json"))["commit"])')" = "$COMMIT"
 npx cap sync android
-(cd android && ./gradlew --no-daemon assembleDebug -PappCommit="$COMMIT" -PappLabel="$LABEL" -PappVersionCode="$VCODE")
+(cd android && ./gradlew --no-daemon assembleDebug -PappCommit="$COMMIT" -PappLabel="$LABEL" -PappVersionCode="$VCODE" ${ATW_GRADLE_EXTRA:-})   # Daniels Fassung: ATW_GRADLE_EXTRA=-PatwVariante=daniel
 cp android/app/build/outputs/apk/debug/app-debug.apk "agentterminals-launcher-$COMMIT.apk"
 echo "APK_OK agentterminals-launcher-$COMMIT.apk"

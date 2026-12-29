@@ -18,6 +18,7 @@ import { Vorleser } from "./chat/vorleser";
 import { dienstVerfuegbar, ReadAloud, readHintergrund, writeHintergrund } from "./chat/hintergrund";
 import { describeAudio, playAudioB64 } from "./voice/playback";
 import "./voice/voice.css";
+import { FUER_DANIEL_URL, istDanielsFassung, leseAppId } from "./variante";
 import "./Root.css";
 
 type View = { id: "home" } | { id: "agents" } | { id: "gespraech" } | { id: "info" } | { id: "url"; title: string; urls: string[] };
@@ -41,6 +42,8 @@ const NAV: { id: string; label: string; glyph: string }[] = [
   { id: "info", label: "Info", glyph: "ⓘ" },
   { id: "vorlesen", label: "Vorlesen", glyph: "🔊" },
 ];
+// Nur in Daniels Fassung (applicationId .daniel), siehe variante.ts.
+const NAV_FUER_DANIEL = { id: "fuer-daniel", label: "Für Daniel", glyph: "★" };
 
 function useCompact(): boolean {
   const q = "(max-width: 420px) and (max-height: 460px)";
@@ -60,6 +63,12 @@ export default function Root() {
   const [voice, setVoice] = useState<VoiceState>(IDLE);
   const [settingsSignal, setSettingsSignal] = useState(0);
   const [navOpen, setNavOpen] = useState(false);
+  const [danielsFassung, setDanielsFassung] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    void leseAppId().then((id) => { if (alive) setDanielsFassung(istDanielsFassung(id)); });
+    return () => { alive = false; };
+  }, []);
   const compact = useCompact();
   const voiceRef = useRef(voice);
   voiceRef.current = voice;
@@ -226,7 +235,9 @@ export default function Root() {
 
   const navigate = (id: string) => {
     setNavOpen(false);
-    if (id === "vorlesen") {
+    if (id === "fuer-daniel") {
+      window.open(FUER_DANIEL_URL, "_blank", "noopener");
+    } else if (id === "vorlesen") {
       setVorlesen((v) => !v);
     } else if (id === "settings") {
       setView({ id: "home" });
@@ -288,7 +299,7 @@ export default function Root() {
         </div>
       )}
       <nav className="nav" aria-label="Menü" data-open={!compact || navOpen}>
-        {NAV.map((n) => (
+        {(danielsFassung ? [...NAV, NAV_FUER_DANIEL] : NAV).map((n) => (
           <button
             key={n.id}
             className="nav-i"

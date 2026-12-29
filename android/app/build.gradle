@@ -1,11 +1,16 @@
 apply plugin: 'com.android.application'
 apply plugin: 'org.jetbrains.kotlin.android'
 
+// Daniels eigene Fassung: ./gradlew assembleDebug -PatwVariante=daniel -> applicationId ...agentterminals.daniel
+// (installiert neben der verkauften). Ohne Property bleibt alles wie bisher.
+def atwDaniel = "daniel".equals(project.findProperty("atwVariante"))
+
 android {
     namespace = "com.spocky.agentterminals"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
         applicationId "com.spocky.agentterminals"
+        if (atwDaniel) { applicationIdSuffix ".daniel" }
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         // scripts/release.sh setzt beides aus demselben Commit wie das Web-Bundle (-PappCommit, -PappVersionCode).
