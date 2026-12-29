@@ -22,7 +22,7 @@ export interface BlackboxClient {
 
 /** Chunk-Länge in Millisekunden (normal / waehrend Wiedergabe kurz fuer schnelle Stoppwort-Erkennung) */
 const CHUNK_MS = 10_000;
-const CHUNK_MS_PLAYING = 3_000;
+const CHUNK_MS_PLAYING = 1_500; // GH#5811: schneller unterbrechen
 
 export function useBlackbox(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

@@ -31,6 +31,7 @@ import { defaultBaseUrl, loadSettings, saveSettings, type MicMode, type VoiceMod
 import { createVad, DEFAULT_VAD, TIPP_VAD } from "./vad";
 import { createRauschBremse } from "./rauschBremse";
 import { entscheideStoppwort } from "./stoppwort";
+import { istDazwischenreden, merkeGesprochen } from "./dazwischen";
 import { beimTippen } from "./tippen";
 import { wachwortSoll } from "./micMode";
 import { useBlackbox } from "./useBlackbox";
@@ -124,6 +125,8 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   const suspendedFreihand = useRef(false);
   const autoStarted = useRef(false);
   const queueRef = useRef<AudioQueue | null>(null);
+  /** Text der gerade vorgelesenen Saetze: Echo-Pruefung beim Reinsprechen (GH#5811). */
+  const gesprochenRef = useRef("");
   const turnRef = useRef(0); // laufender Gespraechszug; Abbrechen macht seine Ergebnisse ungueltig
   const pressCtx = useRef<"normal" | "speaking" | "thinking" | "stoptap">("normal");
   const quietMs = useRef(0);
@@ -661,7 +664,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
       };
       // Satzweises Audio: Satz 1 sofort, die weiteren lueckenlos hinterher; Tipp (stopPlayback) verwirft den Rest.
       const queue = new AudioQueue(
-        (c) => playAudioB64(c.audio_b64, c.audio_mime, { ref: audioRef, onDiag: (d) => setAudioLine(describeAudio(d)), onLevel: setOutLevel }),
+        (c) => { gesprochenRef.current = merkeGesprochen(gesprochenRef.current, c.text); return playAudioB64(c.audio_b64, c.audio_mime, { ref: audioRef, onDiag: (d) => setAudioLine(describeAudio(d)), onLevel: setOutLevel }); },
         {
           onStart: () => {
             if (!gueltig()) return;
@@ -678,6 +681,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
       setError("");
       setLevel(0);
       setTextOut("");
+      gesprochenRef.current = "";
       setLatencyLine("");
       if (live?.text) {
         setTextIn(live.text);
@@ -1204,7 +1208,18 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
       //   Ohne laufende Wiedergabe ist ein Stoppwort normaler Text.
       const p = phaseRef.current;
       const aktion = entscheideStoppwort(text, p);
-      if (aktion === "nichts") return;
+      if (aktion === "nichts") {
+        // GH#5811 (Daniel 29.12.): beliebige eigene Worte unterbrechen die Wiedergabe, wie im Claude-Voice-Modus.
+        // Echo der eigenen Ausgabe und Whisper-Floskeln ausgenommen (dazwischen.ts).
+        if (p !== "playing" || !istDazwischenreden(text, gesprochenRef.current)) return;
+        logEvent("interrupt", "dazwischen", { text: text.slice(0, 80), phase: p, bPhase });
+        interruptCleanupRef.current?.();
+        interruptCleanupRef.current = null;
+        stopPlayback(true); // Rest bleibt per "Weiterhoeren" abrufbar
+        cancelTurn();
+        if (freihandRef.current) void startFreihandRunde();
+        return;
+      }
 
       if (aktion === "force_send") {
         // Endwort: TTS stoppen und Aufnahme sofort senden
@@ -1495,7 +1510,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     if (!rem?.length) return;
     const my = ++turnRef.current;
     const q = new AudioQueue(
-      (c) => playAudioB64(c.audio_b64, c.audio_mime, { ref: audioRef, onDiag: (d) => setAudioLine(describeAudio(d)), onLevel: setOutLevel }),
+      (c) => { gesprochenRef.current = merkeGesprochen(gesprochenRef.current, c.text); return playAudioB64(c.audio_b64, c.audio_mime, { ref: audioRef, onDiag: (d) => setAudioLine(describeAudio(d)), onLevel: setOutLevel }); },
       { onStart: () => { if (turnRef.current !== my) return; phaseRef.current = "playing"; setPhase("playing"); } },
     );
     queueRef.current = q;
@@ -1540,7 +1555,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
           if (phaseRef.current !== "idle") break; // Zustand hat sich zwischenzeitlich geaendert
           const chunk: AudioChunk = { index: 0, text: e.text, audio_b64: e.audio_b64, audio_mime: e.audio_mime, letzte: true };
           const q = new AudioQueue(
-            (c) => playAudioB64(c.audio_b64, c.audio_mime, { ref: audioRef, onDiag: (d) => setAudioLine(describeAudio(d)), onLevel: setOutLevel }),
+            (c) => { gesprochenRef.current = merkeGesprochen(gesprochenRef.current, c.text); return playAudioB64(c.audio_b64, c.audio_mime, { ref: audioRef, onDiag: (d) => setAudioLine(describeAudio(d)), onLevel: setOutLevel }); },
           );
           queueRef.current = q;
           setPhase("playing");
