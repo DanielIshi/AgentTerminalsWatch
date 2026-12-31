@@ -1248,6 +1248,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
       if (freihandRef.current) void startFreihandRunde();
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []),
+    !settings.micAus, // GH#5915: Mikro aus stoppt auch die Blackbox
   );
 
   // Freihand ist der STANDARD: nach Start, Anmeldung und OTA-Neustart hoert die App von selbst zu.

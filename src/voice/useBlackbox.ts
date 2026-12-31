@@ -29,6 +29,8 @@ export function useBlackbox(
   client: any,
   getPhase: () => string,
   onText?: (text: string, phase: string) => void,
+  /** false = "Mikro aus": keine Aufnahme, kein Upload, Spuren gestoppt (GH#5915, Daniel 04.12.). */
+  aktiv: boolean = true,
 ): void {
   const recRef = useRef<MediaRecorder | null>(null);
   const clientRef = useRef(client);
@@ -41,6 +43,7 @@ export function useBlackbox(
 
   useEffect(() => {
     if (!client) return;
+    if (!aktiv) return; // Mikro aus: Cleanup des vorigen Laufs hat Recorder und Spuren bereits gestoppt
     if (typeof MediaRecorder === "undefined") return;
     if (!navigator.mediaDevices?.getUserMedia) return;
 
@@ -149,5 +152,5 @@ export function useBlackbox(
       const s = streamRef.current;
       if (s) { s.getTracks().forEach((t) => t.stop()); streamRef.current = null; }
     };
-  }, [client]);
+  }, [client, aktiv]);
 }
