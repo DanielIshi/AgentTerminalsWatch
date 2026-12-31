@@ -1,8 +1,8 @@
 import { Capacitor } from "@capacitor/core";
 import { App as CapApp } from "@capacitor/app";
 
-/** Ziel des Knopfs "Für Daniel" (nur in Daniels Fassung). */
-export const FUER_DANIEL_URL = "https://agentic-movers.com/bauakte/fuer_daniel.html";
+/** Ziel des Knopfs "Für Daniel" (nur in Daniels Fassung): Standardliste "Aufgaben" in Microsoft To Do (persoenliches Konto, D624). */
+export const FUER_DANIEL_URL = "https://to-do.live.com/tasks/inbox";
 
 /**
  * Daniels Fassung = applicationId mit Endung ".daniel" (gradle -PatwVariante=daniel).
