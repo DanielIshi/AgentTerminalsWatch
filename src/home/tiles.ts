@@ -94,7 +94,8 @@ const COCKPIT = "https://dashboard.agentic-movers.com/cockpit/";
 
 /** Agent-Cockpit: ohne Namen das ganze Raster, mit Namen das Terminal dieses Agenten (attach.py nimmt ?arg=). */
 export function cockpitUrl(name: string | null): string {
-  if (name === null) return COCKPIT;
+  // Das Raster liegt auf agenten.html; unter /cockpit/ steht seit 13.11.2026 das Command Center (Daniel 01.01.2027).
+  if (name === null) return `${COCKPIT}agenten.html`;
   if (!/^[A-Za-z0-9_-]{1,40}$/.test(name)) throw new Error(`Ungültiger Agentenname: ${name}`);
   return `${COCKPIT}term/?arg=${name}`;
 }

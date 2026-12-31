@@ -47,7 +47,7 @@ describe("Agentenliste -> Cockpit", () => {
     await liste();
     expect((screen.getByRole("button", { name: /D599: aus/ }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: /Agent-Cockpit/ }));
-    expect(screen.getByTitle("Agent-Cockpit").getAttribute("src")).toBe("https://dashboard.agentic-movers.com/cockpit/");
+    expect(screen.getByTitle("Agent-Cockpit").getAttribute("src")).toBe("https://dashboard.agentic-movers.com/cockpit/agenten.html");
   });
 
   it("nimmt keine fremden Namen in die Adresse", () => {
