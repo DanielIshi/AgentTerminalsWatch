@@ -13,6 +13,7 @@ AK4: Ezent HIL-Karten (source≠"atw-test") neither read nor changed.
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -236,3 +237,29 @@ def test_decision_on_ezent_hil_token_rejected(monkeypatch):
     })
     assert resp.status_code == 403, "Ezent HIL decision must be blocked"
     mock_hil_store.record_decision.assert_not_called()
+
+
+# ── GH#5960 Punkt 3: echter Import, ohne Mock ─────────────────────────────────
+
+_ECHTER_AUFRUF = """
+from fastapi.testclient import TestClient
+from agent_status_api import app
+import hil_probekarten
+
+antwort = TestClient(app, raise_server_exceptions=False).get("/hil/probekarten")
+assert antwort.status_code == 200, (antwort.status_code, antwort.text)
+assert all(k["source"] == "atw-test" for k in antwort.json()["probekarten"])
+assert type(hil_probekarten.HilStore()).__module__ == "hil_store_owner"
+"""
+
+
+def test_gh5960_probekarten_finden_den_hil_store_ohne_mock():
+    """Frischer Prozess, nur lesend: kein Test-sys.path, kein Ersatz-Store."""
+    lauf = subprocess.run(
+        [sys.executable, "-c", _ECHTER_AUFRUF],
+        cwd=Path(__file__).parent.parent,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert lauf.returncode == 0, lauf.stderr[-1500:]

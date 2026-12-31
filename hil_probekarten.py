@@ -8,20 +8,23 @@ Ezent HIL-Karten = real approval cards (video-pipeline, stripe, etc.).
 """
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
-# Ensure SCRIPTS/ is on path (agent_status_api uses same pattern)
-_CLAWD = Path(__file__).resolve().parents[0] / ".." / ".." / "clawd" / "SCRIPTS"
-if str(_CLAWD) not in sys.path:
-    sys.path.insert(0, str(_CLAWD))
+# GH#5960: SCRIPTS/ops/hil_store_owner ist der Store der Tabelle hil_queue, den
+# auch die Entscheidungsseite nutzt. SCRIPTS/shared/hil_store ist ein anderes
+# Modul (lokaler JSON-Store) und hat keine Klasse HilStore.
+_CLAWD_OPS = Path(os.environ.get("CLAWD_DIR", Path.home() / "clawd")) / "SCRIPTS" / "ops"
+if str(_CLAWD_OPS) not in sys.path:
+    sys.path.append(str(_CLAWD_OPS))
 
 _PROBE_SOURCE = "atw-test"
 
 
 def HilStore():
     """Lazy import of HilStore — enables monkeypatching in tests."""
-    from hil_store import HilStore as _H  # noqa: E402
+    from hil_store_owner import HilStore as _H  # noqa: E402
     return _H()
 
 
