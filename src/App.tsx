@@ -15,17 +15,26 @@ import { useServerFilter } from "./useServerFilter";
 
 // GH#5342: Kill/Respawn entfernt -- auf dem Geraet gibt es dafuer keinen Weg
 // (nur GET /api/atw/agents|servers ueber SPRACHE, api.ts).
-function AgentRow({ agent }: { agent: AgentInfo }) {
+// 31.12.2026 (Daniel): Tipp auf einen Agenten oeffnet sein Fenster im Agent-Cockpit.
+function AgentRow({ agent, onOeffnen }: { agent: AgentInfo; onOeffnen?: (name: string) => void }) {
+  const aus = agent.state === "OFF"; // ohne Sitzung gibt es kein Fenster
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 0", borderBottom: "1px solid #333" }}>
+    <button
+      type="button"
+      disabled={aus || !onOeffnen}
+      aria-label={aus ? `${agent.name}: aus, kein Fenster` : `Fenster von ${agent.name} öffnen`}
+      onClick={() => onOeffnen?.(agent.name)}
+      style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", minHeight: 48, padding: "6px 0", border: 0, borderBottom: "1px solid #333", background: "none", color: "inherit", font: "inherit", textAlign: "left", opacity: aus ? 0.5 : 1 }}
+    >
       <AgentStatusBadge state={agent.state} />
       <span style={{ flex: 1 }}>{agent.name}</span>
       <span style={{ color: "#888", fontSize: 12 }}>{agent.server}</span>
-    </div>
+      <span aria-hidden="true" style={{ color: "#888", width: 12 }}>{aus ? "" : "›"}</span>
+    </button>
   );
 }
 
-export default function App() {
+export default function App({ onOeffnen }: { onOeffnen?: (name: string | null) => void } = {}) {
   const [agents, setAgents] = useState<AgentInfo[]>([]);
   const [servers, setServers] = useState<ServerInfo[]>([]);
   const [textFilter, setTextFilter] = useState("");
@@ -76,6 +85,12 @@ export default function App() {
   return (
     <div style={{ fontFamily: "monospace", padding: 16, maxWidth: 600 }}>
       <h2 style={{ margin: "0 0 8px" }}>AgentTerminalsWatch</h2>
+
+      {onOeffnen && (
+        <button type="button" onClick={() => onOeffnen(null)} style={{ width: "100%", minHeight: 48, marginBottom: 12, fontWeight: "bold" }}>
+          Agent-Cockpit: alle Fenster
+        </button>
+      )}
 
       {/* KPI alert bar */}
       {kpiAgenten !== null && alertFired && kpiSummary.belowCount > 0 && (
@@ -130,7 +145,7 @@ export default function App() {
 
       {/* Agent list */}
       {displayAgents.map((a) => (
-        <AgentRow key={a.name} agent={a} />
+        <AgentRow key={a.name} agent={a} onOeffnen={onOeffnen} />
       ))}
 
       {displayAgents.length === 0 && (

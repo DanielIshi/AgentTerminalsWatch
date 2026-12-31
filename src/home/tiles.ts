@@ -89,3 +89,12 @@ export function resolveTileUrls(id: string, overrides: Record<string, string[]> 
 export function pickEmbeddable(urls: string[], secure: boolean): string | undefined {
   return urls.find((u) => !(secure && u.startsWith("http:")));
 }
+
+const COCKPIT = "https://dashboard.agentic-movers.com/cockpit/";
+
+/** Agent-Cockpit: ohne Namen das ganze Raster, mit Namen das Terminal dieses Agenten (attach.py nimmt ?arg=). */
+export function cockpitUrl(name: string | null): string {
+  if (name === null) return COCKPIT;
+  if (!/^[A-Za-z0-9_-]{1,40}$/.test(name)) throw new Error(`Ungültiger Agentenname: ${name}`);
+  return `${COCKPIT}term/?arg=${name}`;
+}

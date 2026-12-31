@@ -4,10 +4,11 @@
  * DARUEBER; der Voice-Bildschirm bleibt dabei eingehaengt (nur ausgeblendet), damit ein
  * laufendes Gespraech nicht abbricht. Ein Mini-Orb zeigt den Zustand und fuehrt zurueck.
  */
+import { Capacitor } from "@capacitor/core";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import App from "./App";
 import VoiceScreen, { type VoiceState } from "./voice/VoiceScreen";
-import { pickEmbeddable, resolveTileUrls, type Tile } from "./home/tiles";
+import { cockpitUrl, pickEmbeddable, resolveTileUrls, type Tile } from "./home/tiles";
 import { APP_BUILT, APP_COMMIT } from "./buildInfo";
 import { useOta } from "./ota/useOta";
 import { useBlackbox } from "./voice/useBlackbox";
@@ -21,7 +22,7 @@ import "./voice/voice.css";
 import { FUER_DANIEL_URL, istDanielsFassung, leseAppId } from "./variante";
 import "./Root.css";
 
-type View = { id: "home" } | { id: "agents" } | { id: "gespraech" } | { id: "info" } | { id: "url"; title: string; urls: string[] };
+type View = { id: "home" } | { id: "agents" } | { id: "gespraech" } | { id: "info" } | { id: "url"; title: string; urls: string[]; zurueck?: "agents" };
 
 const IDLE: VoiceState = { phase: "idle", level: 0, busy: false, textIn: "", textOut: "", agent: "CEO" };
 
@@ -239,6 +240,14 @@ export default function Root() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Die App-Huelle hat einen anderen Ursprung als das Cockpit: dort greift weder Einbetten (SAMEORIGIN)
+  // noch die Anmeldung. Deshalb in der App im Browser oeffnen, wo die Anmeldung gespeichert bleibt.
+  const openCockpit = useCallback((name: string | null) => {
+    const url = cockpitUrl(name);
+    if (Capacitor.isNativePlatform()) window.open(url, "_blank", "noopener");
+    else setView({ id: "url", title: name ?? "Agent-Cockpit", urls: [url], zurueck: "agents" });
+  }, []);
+
   const navigate = (id: string) => {
     setNavOpen(false);
     if (id === "fuer-daniel") {
@@ -283,10 +292,10 @@ export default function Root() {
         <VoiceScreen hidden={!home} settingsSignal={settingsSignal} onState={onState} onTile={openTile} suspendListening={readingAloud} externalSpeaking={readingAloud} externalLevel={ttsLevel} onStopSpeaking={stopReading} onPlay={playText} playingText={playingText} agentReplies={agentReplies} userMessages={userMessages} chatHistory={chatHistory} />
         {!home && (
           <section className="ov" aria-label={view.id === "url" ? view.title : view.id}>
-            {view.id === "agents" && <div className="ov-body ov-dark"><App /></div>}
+            {view.id === "agents" && <div className="ov-body ov-dark"><App onOeffnen={openCockpit} /></div>}
             {view.id === "gespraech" && <div className="ov-body"><ChatView client={client} feed={feed} agent={voice.agent} onAntwort={(t) => vorleser.enqueue(t)} onPlay={playText} playingText={playingText} /></div>}
             {view.id === "info" && <Info hintergrund={hintergrund} onHintergrund={setHintergrund} ota={ota} vorlesen={vorlesen} vorleseFehler={vorleseFehler} audioInfo={audioInfo} onJetzt={() => navigate("home")} />}
-            {view.id === "url" && <UrlView title={view.title} urls={view.urls} />}
+            {view.id === "url" && <UrlView title={view.title} urls={view.urls} onZurueck={view.zurueck ? () => navigate("agents") : undefined} />}
             <MiniOrb v={voice} onTap={() => setView({ id: "home" })} />
           </section>
         )}
@@ -356,7 +365,7 @@ function Info({ ota, vorlesen, vorleseFehler, audioInfo, hintergrund, onHintergr
   );
 }
 
-function UrlView({ title, urls }: { title: string; urls: string[] }) {
+function UrlView({ title, urls, onZurueck }: { title: string; urls: string[]; onZurueck?: () => void }) {
   // Eine https-Seite (APK, Web) darf keine http-Adresse einbetten (Mixed Content): die wird
   // als Link zum externen Oeffnen angeboten, eingebettet wird die erste passende.
   const secure = typeof location !== "undefined" && location.protocol === "https:";
@@ -364,6 +373,7 @@ function UrlView({ title, urls }: { title: string; urls: string[] }) {
   return (
     <div className="ov-body ov-url">
       <div className="ov-bar">
+        {onZurueck && <button type="button" onClick={onZurueck} style={{ minHeight: 40 }}>‹ Agenten</button>}
         <b>{title}</b>
         <span className="ov-links">
           {urls.map((u) => (
