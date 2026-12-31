@@ -33,7 +33,7 @@ import { createRauschBremse } from "./rauschBremse";
 import { entscheideStoppwort } from "./stoppwort";
 import { istDazwischenreden, merkeGesprochen } from "./dazwischen";
 import { beimTippen } from "./tippen";
-import { wachwortSoll } from "./micMode";
+import { blackboxSoll, wachwortSoll } from "./micMode";
 import { useBlackbox } from "./useBlackbox";
 import { MicModeBar } from "./MicModeBar";
 import { createBrowserWakeController } from "./wakeword/browser";
@@ -67,6 +67,8 @@ export interface VoiceState {
   textIn: string;
   textOut: string;
   agent: string;
+  /** "Mikro aus": dann liest die App auch nichts von selbst vor (Ton laeuft ueber eine andere App). */
+  micAus?: boolean;
 }
 
 export interface VoiceScreenProps {
@@ -214,8 +216,8 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   }, [settingsSignal]);
 
   useEffect(() => {
-    onState?.({ phase, level, busy: phase !== "idle" || freihandAktiv, textIn, textOut, agent: settings.agent });
-  }, [phase, level, freihandAktiv, textIn, textOut, settings.agent, onState]);
+    onState?.({ phase, level, busy: phase !== "idle" || freihandAktiv, textIn, textOut, agent: settings.agent, micAus: settings.micAus });
+  }, [phase, level, freihandAktiv, textIn, textOut, settings.agent, settings.micAus, onState]);
 
   // --- Event-Log + Phasen-Wächter (Anforderung #11 + #9-Fix) ---
   /** Ereignis im lokalen Puffer ablegen (flush alle 2 s nach SPRACHE). */
@@ -1248,7 +1250,9 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
       if (freihandRef.current) void startFreihandRunde();
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []),
-    !settings.micAus, // GH#5915: Mikro aus stoppt auch die Blackbox
+    // Android gibt nur EINER App Ton: Mikro aus (GH#5915), Manuell und Hintergrund geben das Mikrofon ganz
+    // frei, damit Daniel ueber den Claude-Voice-Modus spricht und hier nur sieht und freigibt (31.12.2026).
+    blackboxSoll({ mode: settings.micMode, micAus: settings.micAus, appAktiv, loaded }),
   );
 
   // Freihand ist der STANDARD: nach Start, Anmeldung und OTA-Neustart hoert die App von selbst zu.

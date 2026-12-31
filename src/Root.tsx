@@ -89,8 +89,10 @@ export default function Root() {
   clientRef.current = client;
   // useBlackbox ist in VoiceScreen.tsx (mit Stoppwort-Erkennung P1, 12.12.2026)
   const [vorlesen, setVorlesen] = useState(readVorlesen);
-  const vorlesenRef = useRef(vorlesen);
-  vorlesenRef.current = vorlesen;
+  // Mikro aus = Ton laeuft ueber eine andere App (Claude-Voice-Modus): hier nichts von selbst vorlesen.
+  const vorlesenJetzt = vorlesen && !voice.micAus;
+  const vorlesenRef = useRef(vorlesenJetzt);
+  vorlesenRef.current = vorlesenJetzt;
   const ttsAudio = useRef<HTMLAudioElement | null>(null);
   const vorleserRef = useRef<Vorleser | null>(null);
   if (!vorleserRef.current) {
@@ -124,9 +126,9 @@ export default function Root() {
   useEffect(() => {
     writeHintergrund(hintergrund);
     if (!dienstVerfuegbar()) return;
-    if (hintergrund && vorlesen) void ReadAloud.start({ text: "Antworten werden vorgelesen" }).catch((e) => setVorleseFehler(`Hintergrunddienst: ${e?.message ?? e}`));
+    if (hintergrund && vorlesenJetzt) void ReadAloud.start({ text: "Antworten werden vorgelesen" }).catch((e) => setVorleseFehler(`Hintergrunddienst: ${e?.message ?? e}`));
     else void ReadAloud.stop().catch(() => undefined);
-  }, [hintergrund, vorlesen]);
+  }, [hintergrund, vorlesenJetzt]);
   // Tasten der Benachrichtigung: Pause = laufendes Vorlesen abbrechen, Stopp = Vorlesen ganz aus.
   useEffect(() => {
     if (!dienstVerfuegbar()) return;
@@ -199,13 +201,13 @@ export default function Root() {
     } catch {
       /* ohne Speicher bleibt es pro Sitzung */
     }
-    if (vorlesen) void vorleser.drain();
+    if (vorlesenJetzt) void vorleser.drain();
     else {
       vorleser.clear();
       ttsAudio.current?.pause();
       ttsAudio.current?.dispatchEvent(new Event("ended"));
     }
-  }, [vorlesen, vorleser]);
+  }, [vorlesen, vorlesenJetzt, vorleser]);
   // App im Hintergrund: nichts mehr vorlesen (kein Mikrofon-/Audio-Konflikt mit Telegram).
   useEffect(() => {
     const onVis = () => {
@@ -312,8 +314,8 @@ export default function Root() {
             aria-label={n.id === "vorlesen" ? (vorlesen ? "Vorlesen an, ausschalten" : "Vorlesen aus, einschalten") : undefined}
             onClick={() => navigate(n.id)}
           >
-            <span className="nav-g" aria-hidden="true">{n.id === "vorlesen" ? (vorlesen ? "🔊" : "🔇") : n.glyph}</span>
-            <span className="nav-l">{n.id === "vorlesen" ? (vorlesen ? "Vorlesen an" : "Vorlesen aus") : n.label}</span>
+            <span className="nav-g" aria-hidden="true">{n.id === "vorlesen" ? (vorlesenJetzt ? "🔊" : "🔇") : n.glyph}</span>
+            <span className="nav-l">{n.id === "vorlesen" ? (vorlesenJetzt ? "Vorlesen an" : vorlesen ? "Vorlesen ruht" : "Vorlesen aus") : n.label}</span>
           </button>
         ))}
         <span className="nav-build" title={APP_BUILT}>build {APP_COMMIT}</span>

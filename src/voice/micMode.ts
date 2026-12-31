@@ -54,3 +54,12 @@ export function hoertZu(l: MicLage): boolean {
   if (l.mode === "wachwort" && l.wake === "lauscht") return true;
   return l.freihandAktiv || l.phase === "recording" || l.phase === "listening";
 }
+
+/**
+ * Darf die Daueraufnahme (Blackbox) das Mikrofon halten? Nur wenn die App selbst zuhoeren soll:
+ * nicht bei "Mikro aus", nicht im Modus Manuell und nicht im Hintergrund. Android liefert Ton immer nur
+ * an eine App; haelt diese das Mikrofon, hoert der Claude-Voice-Modus Stille (Daniel 31.12.2026).
+ */
+export function blackboxSoll(l: { mode: MicMode; micAus: boolean; appAktiv: boolean; loaded: boolean }): boolean {
+  return l.loaded && l.appAktiv && !l.micAus && l.mode !== "manuell";
+}
