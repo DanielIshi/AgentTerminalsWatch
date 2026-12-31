@@ -32,7 +32,7 @@ export interface VadConfig {
   silenceMs: number;
   /** Ohne Sprache so lange warten, dann verwerfen. */
   idleTimeoutMs: number;
-  /** Harte Obergrenze je Aufnahme. */
+  /** Harte Obergrenze je Aufnahme (nur gegen Haenger; dann wird gesendet). */
   maxMs: number;
   /** Glaettung des Grundrauschens (0..1, kleiner = traeger). */
   noiseSmoothing: number;
@@ -49,13 +49,16 @@ export interface VadConfig {
   contFactor: number;
 }
 
+/** ATW#59: das normale Ende ist die Stille nach Sprache; diese Grenze faengt nur Haenger. */
+export const MAX_AUFNAHME_MS = 5 * 60_000;
+
 export const DEFAULT_VAD: VadConfig = {
   minThreshold: 0.015,
   noiseFactor: 3,
   minSpeechMs: 350,  // 12.12.2026: Telegram-Benachrichtigung (~200ms) triggert keine Aufnahme
   silenceMs: 2400,
   idleTimeoutMs: 20000,
-  maxMs: 60000,
+  maxMs: MAX_AUFNAHME_MS,
   noiseSmoothing: 0.02,
   noiseCap: 0.05,
   burstMinMs: 400, // ATW#12: gemessene Baulaerm-Schlaege liegen 100 bis 450 ms ueber der Schwelle
@@ -67,8 +70,13 @@ export const DEFAULT_VAD: VadConfig = {
 // Kuerzere Schlagdauer als im Freihand-Modus: bei 1,3 s Stille wuerden 400 ms kurz gesprochene Woerter als Laerm zaehlen (ATW#12).
 export const TIPP_VAD: VadConfig = { ...DEFAULT_VAD, silenceMs: 1300, burstMinMs: 200 };
 
+/** Reine Sprach-Erkennung ohne eigenes Ende (Halten zum Sprechen: das Loslassen sendet). */
+export const NUR_ERKENNEN_VAD: VadConfig = { ...DEFAULT_VAD, silenceMs: Infinity, idleTimeoutMs: Infinity, maxMs: Infinity };
+
 export interface Vad {
   step(level: number, frameMs: number): VadEvent;
+  /** true, solange im letzten Frame anhaltende Sprache anlag (Schlaege unter burstMinMs zaehlen nicht). */
+  spricht(): boolean;
   reset(): void;
 }
 
@@ -153,5 +161,7 @@ export function createVad(config: VadConfig = DEFAULT_VAD, o: { sprichtSchon?: b
     return "none";
   };
 
-  return { step, reset };
+  const spricht = () => speaking && loudRun >= config.burstMinMs;
+
+  return { step, spricht, reset };
 }

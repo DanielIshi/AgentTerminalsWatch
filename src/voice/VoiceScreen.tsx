@@ -28,7 +28,7 @@ import { createBargeIn } from "./bargeIn";
 import { AudioQueue, type AudioChunk } from "./audioQueue";
 import type { OrbState } from "../home/Orb";
 import { defaultBaseUrl, loadSettings, saveSettings, type MicMode, type VoiceMode, type VoiceSettings } from "./settings";
-import { createVad, DEFAULT_VAD, TIPP_VAD } from "./vad";
+import { createVad, DEFAULT_VAD, MAX_AUFNAHME_MS, NUR_ERKENNEN_VAD, TIPP_VAD } from "./vad";
 import { createRauschBremse } from "./rauschBremse";
 import { entscheideStoppwort } from "./stoppwort";
 import { istDazwischenreden, merkeGesprochen } from "./dazwischen";
@@ -182,6 +182,8 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   phaseRef.current = phase;
   /** Zeitstempel des letzten Phasenwechsels (für den Watchdog). */
   const phaseTs = useRef<number>(Date.now());
+  /** Zuletzt erkannte Sprache in einer Aufnahme: der Waechter misst ab hier (ATW#59). */
+  const spracheTs = useRef<number>(0);
   /** Gepufferte App-Ereignisse für das Event-Log (flush alle 2 s). */
   const eventBuf = useRef<object[]>([]);
   /** Stoppwort-in-recording: Aufnahme sicher von aussen abbrechen (Mic + Timer). */
@@ -243,12 +245,13 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   }, []);
 
   /** Phasen-Wächter: Hänger erkennen und zurücksetzen.
-   *  recording > 60 s, sending > 90 s, playing > 120 s → idle + Freihand neu.
+   *  recording 60 s ohne Sprache, sending > 30 s, playing > 120 s → idle + Freihand neu.
    *  Freihand aktiv aber phase=idle und kein Timer → Runde neu starten. */
   useEffect(() => {
     const iv = setInterval(() => {
-      const stuck = Date.now() - phaseTs.current;
       const p = phaseRef.current;
+      const seit = p === "recording" ? Math.max(phaseTs.current, spracheTs.current) : phaseTs.current;
+      const stuck = Date.now() - seit;
       const limit =
         p === "recording" ? 60_000 :
         p === "sending"   ? 30_000 :  // 14.12.2026: 90s war zu lang; 30s reicht fuer normale Runden
@@ -377,10 +380,13 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     setLiveHint("");
     setInfo("Offline-Erkennung auf dem Gerät");
     const s = createOfflineSession((t) => {
+      spracheTs.current = Date.now();
       liveTextRef.current = t;
       setLiveText(t);
     }, OfflineStt);
     offlineRef.current = s;
+    stopTimer();
+    timerRef.current = window.setTimeout(() => void holdUp(), MAX_AUFNAHME_MS);
     offlineBegin.current = s.begin();
     const ok = await offlineBegin.current;
     if (!ok && offlineRef.current === s) {
@@ -557,6 +563,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
           return;
         }
         const ev = vad.step(lvl, FRAME_MS);
+        if (vad.spricht()) spracheTs.current = Date.now();
         if (ev === "speech_start") {
           if (autoResumeTimerRef.current) { clearTimeout(autoResumeTimerRef.current); autoResumeTimerRef.current = null; }
           setPhase("recording");
@@ -843,10 +850,14 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     setPhase("recording");
     startLive();
     stopTimer();
+    const erkennung = createVad(NUR_ERKENNEN_VAD);
     timerRef.current = window.setInterval(() => {
       const lvl = mic.level();
       setLevel(lvl);
       watchLevel(lvl);
+      erkennung.step(lvl, FRAME_MS);
+      if (erkennung.spricht()) spracheTs.current = Date.now();
+      if (Date.now() - holdStart.current >= MAX_AUFNAHME_MS) void holdUp(); // Obergrenze: senden, nicht verwerfen
     }, FRAME_MS);
   };
 
@@ -869,7 +880,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
       beginRecording(mic);
       tapRecording.current = true;
       setKannWeiterhoeren(false); resumeChunks.current = null; // neue Runde: Weiterhoeren zuruecksetzen
-      // Tap/Wachwort: VAD-basiertes Auto-Ende (1.3 s Stille, 60 s Obergrenze)
+      // Tap/Wachwort: VAD-basiertes Auto-Ende (1.3 s Stille, Obergrenze MAX_AUFNAHME_MS)
       const capMic = mic;
       let autoSentOrDiscarded = false;
       const autoVad = createVad(TIPP_VAD);
