@@ -14,7 +14,9 @@ import { App as CapApp } from "@capacitor/app";
 import { MicSession, watchAppActivity } from "./micLifecycle";
 import { LiveSession, LiveStt, type LiveResult } from "./liveStt";
 import { OfflineStt, createOfflineSession, offlineSttAvailable } from "./offlineStt";
+import { offlineTtsSpeak, offlineTtsStop } from "./offlineTts";
 import { istNetzFehler, waehleSttWeg } from "./sttWeg";
+import { waehleTtsWeg, getOfflineTtsAvailable } from "./ttsWeg";
 import { TextOutbox, preferencesStore } from "./textOutbox";
 import {
   savePendingRound,
@@ -146,6 +148,8 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   const offlineBegin = useRef<Promise<boolean>>(Promise.resolve(true));
   const offlineVerfuegbar = useRef<boolean | null>(null);
   const netzFehler = useRef(false);
+  // Offline TTS availability (cached once per session, wie STT).
+  const offlineTtsVerfuegbar = useRef<boolean | null>(null);
   // Persist+Retry: ausstehende Runde nach Netzfehler (Key + Text für Retry mit demselben Key).
   const pendingRetryRef = useRef<{ key: string; text: string } | null>(null);
   const outbox = useRef(new TextOutbox(preferencesStore(Preferences))).current;
@@ -744,6 +748,28 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
         }
         setLatencyLine(formatLatenz(r.latenz));
         if (r.ttsFehler) setError(`Sprachausgabe: ${r.ttsFehler}`);
+        // Offline-TTS Rueckfall: Server-TTS scheitert -> Geraet-Sprechen (AK1-4).
+        const ttsWeg = r.ttsFehler ? await (async () => {
+          if (offlineTtsVerfuegbar.current === null)
+            offlineTtsVerfuegbar.current = await getOfflineTtsAvailable(offlineTtsAvailable);
+          return waehleTtsWeg({ online: true, serverTtsFehler: true, offlineVerfuegbar: offlineTtsVerfuegbar.current });
+        })() : "server";
+        if (ttsWeg === "offline" && gueltig()) {
+          setInfo("Sprachausgabe auf der Geraet");
+          setPhase("playing");
+          void offlineTtsSpeak(textOut).then(() => {
+            if (gueltig()) { setPhase("idle"); setInfo(""); }
+          }).catch(() => {
+            if (gueltig()) { setPhase("idle"); setInfo(""); }
+          });
+        } else if (r.gestreamt) {
+          queue.markComplete();
+          await queue.drain(); // erst nach das lasten Satz wieder zuhoeren
+          if (queue.lastError && gueltig()) setError(queue.lastError);
+        } else {
+          setPhase("playing");
+          awaitspielen(r.audio_b64, r.audio_mime);
+        }
         // Event-Log: Latenzen je Runde fuer Pruef-Agenten (Daniel-Anforderung 11.12.)
         logEvent("latenz", "runde", {
           stt_s: r.latenz?.sttS ?? null,
