@@ -48,6 +48,11 @@ import type { Tile } from "../home/tiles";
 type Phase = "idle" | "listening" | "recording" | "sending" | "playing";
 
 const FRAME_MS = 50;
+/**
+ * ATW#59: so lange darf "sending" dauern. Gemessen 31.12.: bis 67 s bei 40 s Ton (Upload, Erkennung,
+ * Agent, erster Satz); Erkennung 0,06 s je Sekunde Ton, Mobil-Upload im schlechtesten Fall ~0,3 s.
+ */
+const sendeGrenzeMs = (aufnahmeMs: number) => Math.min(240_000, 60_000 + 0.5 * aufnahmeMs);
 const MIN_HOLD_MS = 350;
 
 const PHASE_TEXT: Record<Phase, string> = {
@@ -184,6 +189,9 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   const phaseTs = useRef<number>(Date.now());
   /** Zuletzt erkannte Sprache in einer Aufnahme: der Waechter misst ab hier (ATW#59). */
   const spracheTs = useRef<number>(0);
+  /** Laenge der zuletzt gesendeten Aufnahme (0 bei getipptem Text). */
+  const aufnahmeMs = useRef(0);
+  const vorigePhase = useRef<Phase>("idle");
   /** Gepufferte App-Ereignisse für das Event-Log (flush alle 2 s). */
   const eventBuf = useRef<object[]>([]);
   /** Stoppwort-in-recording: Aufnahme sicher von aussen abbrechen (Mic + Timer). */
@@ -229,6 +237,9 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
 
   /** Phasenwechsel: Timestamp merken + Event loggen. */
   useEffect(() => {
+    // phaseTs ist hier noch der Beginn der vorigen Phase: nach "recording" also die Aufnahmedauer.
+    if (phase === "sending") aufnahmeMs.current = vorigePhase.current === "recording" ? Date.now() - phaseTs.current : 0;
+    vorigePhase.current = phase;
     phaseTs.current = Date.now();
     logEvent("phase", "change", { phase, mode: settingsRef.current.micMode });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -245,7 +256,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   }, []);
 
   /** Phasen-Wächter: Hänger erkennen und zurücksetzen.
-   *  recording 60 s ohne Sprache, sending > 30 s, playing > 120 s → idle + Freihand neu.
+   *  recording 60 s ohne Sprache, sending > sendeGrenzeMs, playing > 120 s → idle + Freihand neu.
    *  Freihand aktiv aber phase=idle und kein Timer → Runde neu starten. */
   useEffect(() => {
     const iv = setInterval(() => {
@@ -254,7 +265,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
       const stuck = Date.now() - seit;
       const limit =
         p === "recording" ? 60_000 :
-        p === "sending"   ? 30_000 :  // 14.12.2026: 90s war zu lang; 30s reicht fuer normale Runden
+        p === "sending"   ? sendeGrenzeMs(aufnahmeMs.current) :
         p === "playing"   ? 120_000 : 0;
       if (limit && stuck > limit) {
         logEvent("watchdog", "reset", { phase: p, stuck_ms: stuck });

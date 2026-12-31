@@ -161,3 +161,30 @@ describe("ATW#59: lange Aufnahmen", () => {
     expect(stops).toEqual([]); // zurueckgesetzt: Loslassen sendet nicht mehr
   });
 });
+
+describe("ATW#59: der Waechter fuer 'denkt' waechst mit der Aufnahmedauer", () => {
+  /** Aufnahme per Halten, Server antwortet nie; liefert die Sekunden in "denkt" bis zum Ruecksetzen. */
+  const denktSekunden = async (aufnahmeS: number) => {
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
+    await zeige("manuell");
+    pegel = sprache(Infinity);
+    await druecken();
+    await warte(aufnahmeS * 1000);
+    if (aufnahmeS < 300) await loslassen();
+    await warte(100);
+    const seit = aufnahmeS >= 300 ? t0 + 300_000 : Date.now() - 100;
+    const denkt = () => screen.getByTestId("listen-state").textContent!.includes("spricht") /* "sending" zeigt der Orb als spricht */;
+    expect(screen.getByTestId("listen-state").textContent).toContain("spricht");
+    while (denkt() && Date.now() - seit < 300_000) await warte(1000);
+    return (Date.now() - seit) / 1000;
+  };
+
+  // Grenze 60 s + halbe Aufnahmedauer, hoechstens 240 s; der Waechter prueft alle 5 s.
+  for (const [aufnahmeS, grenzeS] of [[2, 61], [40, 80], [300, 210]] as const) {
+    it(`${aufnahmeS} s Aufnahme: Ruecksetzen erst nach ${grenzeS} s`, async () => {
+      const s = await denktSekunden(aufnahmeS);
+      expect(s).toBeGreaterThanOrEqual(grenzeS - 1);
+      expect(s).toBeLessThanOrEqual(grenzeS + 7);
+    });
+  }
+});
