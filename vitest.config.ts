@@ -23,6 +23,8 @@ export default defineConfig({
       "tests/**/*.spec.tsx",
     ],
     globals: true,
+    setupFiles: ["./tests/setup.warten.ts"],
+    testTimeout: 20000,
     pool: "threads",
     poolOptions: {
       threads: {

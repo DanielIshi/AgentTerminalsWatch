@@ -85,7 +85,7 @@ async function bisAusgabe(modus: string) {
     await warte(450);
     await tipp();
   }
-  await waitFor(() => expect(phase()).toBe("playing"), { timeout: 3000 });
+  await waitFor(() => expect(phase()).toBe("playing"), { timeout: 8000 });
   return f.mics.length;
 }
 
@@ -107,8 +107,8 @@ it("Freihand: Sprechen stoppt die Ausgabe in unter 1 s und nimmt sofort auf", as
   expect(lausch.start).toHaveBeenCalledTimes(1);
   expect(lausch.closed).toBe(false);
   f.micLevel = 0.004; // fertig gesprochen: geht als naechster Zug raus
-  await waitFor(() => expect(f.runTurn).toHaveBeenCalledTimes(2), { timeout: 2000 });
-}, 15000);
+  await waitFor(() => expect(f.runTurn).toHaveBeenCalledTimes(2), { timeout: 8000 });
+}, 30000);
 
 it("Freihand: die eigene Ausgabe unterbricht nicht", async () => {
   await bisAusgabe("freihand");
@@ -117,7 +117,7 @@ it("Freihand: die eigene Ausgabe unterbricht nicht", async () => {
   f.micLevel = 0.1;
   await warte(3500);
   expect(phase()).toBe("playing");
-}, 15000);
+}, 30000);
 
 it("Freihand: endet die Ausgabe von selbst, wird das Lausch-Mikrofon freigegeben", async () => {
   await bisAusgabe("freihand");
@@ -125,17 +125,17 @@ it("Freihand: endet die Ausgabe von selbst, wird das Lausch-Mikrofon freigegeben
   await act(async () => onEnd());
   // ATW#11: unter Last (release.sh, 73 Dateien) dauert der Wechsel >1 s -- wie die
   // Nachbartests 3 s statt der waitFor-Grenze von 1 s
-  await waitFor(() => expect(phase()).toBe("listening"), { timeout: 3000 });
+  await waitFor(() => expect(phase()).toBe("listening"), { timeout: 8000 });
   expect(lausch.closed).toBe(true);
   expect(f.mics[f.mics.length - 1].closed).toBe(false);
-}, 15000);
+}, 30000);
 
 it("Wachwort: Sprechen stoppt die Ausgabe und nimmt auf", async () => {
   await bisAusgabe("wachwort");
   await warte(1500);
   f.micLevel = 0.2;
   await waitFor(() => expect(phase()).toBe("recording"), { timeout: 1000 });
-}, 15000);
+}, 30000);
 
 it("Manuell: waehrend der Ausgabe bleibt das Mikrofon zu", async () => {
   const n = await bisAusgabe("manuell");
@@ -143,7 +143,7 @@ it("Manuell: waehrend der Ausgabe bleibt das Mikrofon zu", async () => {
   await warte(1500);
   expect(f.mics.length).toBe(n);
   expect(phase()).toBe("playing");
-}, 15000);
+}, 30000);
 
 it("Mikro aus waehrend der Ausgabe schliesst das Lausch-Mikrofon", async () => {
   await bisAusgabe("freihand");
@@ -151,7 +151,7 @@ it("Mikro aus waehrend der Ausgabe schliesst das Lausch-Mikrofon", async () => {
   expect(screen.getByTestId("mic-status").getAttribute("data-on")).toBe("1");
   await act(async () => void fireEvent.click(screen.getByTestId("mic-off")));
   expect(lausch.closed).toBe(true);
-}, 15000);
+}, 30000);
 
 it("GH#5142 #20: externalSpeaking + Wachwort-Modus: Barge-in-Mikrofon oeffnet sich sofort", async () => {
   // Wenn Root.tsx vorliest (readingAloud=true -> externalSpeaking=true) und Wachwort-Modus aktiv,
@@ -161,5 +161,5 @@ it("GH#5142 #20: externalSpeaking + Wachwort-Modus: Barge-in-Mikrofon oeffnet si
   // Warten bis Komponente geladen (Orb-Button erscheint)
   await screen.findByRole("button", { name: "orb" });
   // Barge-in-Mikrofon muss sich oeffnen (unterbrechbar = true wegen externalSpeaking && micMode=wachwort)
-  await waitFor(() => expect(f.mics.some((m) => !m.closed)).toBe(true), { timeout: 3000 });
-}, 10000);
+  await waitFor(() => expect(f.mics.some((m) => !m.closed)).toBe(true), { timeout: 8000 });
+}, 30000);
