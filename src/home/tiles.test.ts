@@ -125,3 +125,17 @@ describe("pickEmbeddable", () => {
     expect(pickEmbeddable(FASSADE.dienste, false)).toBe("http://100.110.77.80:8940/");
   });
 });
+
+describe("Kachel Browser live (clawd GH#3694)", () => {
+  const t = () => TILES.find((x) => x.id === "browser");
+  it("liegt auf dem ersten Startbildschirm des Handys", () => {
+    expect(paginate(TILES, 6)[0].map((x) => x.id)).toContain("browser");
+    expect(t()?.label).toBe("Browser live");
+  });
+  it("oeffnet extern die angemeldete Company-Ansicht, ohne Kennwort oder Token in der Adresse", () => {
+    expect(t()?.kind).toBe("extern");
+    const u = new URL(resolveTileUrls("browser")[0]);
+    expect(u.toString()).toBe("https://agentic-movers.com/vnc-biz/live.html");
+    expect(u.username + u.password + u.search + u.hash).toBe("");
+  });
+});

@@ -229,6 +229,10 @@ export default function Root() {
       }
       return;
     }
+    if (t.kind === "extern") {
+      window.open(resolveTileUrls(t.id)[0], "_blank", "noopener");
+      return;
+    }
     navigate(t.view ?? "home");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

@@ -5,7 +5,7 @@
 
 import fassade from "../config/fassade.json";
 
-export type TileKind = "view" | "url";
+export type TileKind = "view" | "url" | "extern";
 
 export interface Tile {
   id: string;
@@ -14,7 +14,7 @@ export interface Tile {
   kind: TileKind;
   /** Ziel bei kind "view": Id der Ansicht im Root. */
   view?: string;
-  /** Adressen bei kind "url", Vorrang in Reihenfolge (Tailscale zuerst). */
+  /** Adressen bei kind "url"/"extern", Vorrang in Reihenfolge (Tailscale zuerst). */
   urls?: string[];
   /** Zeigt die Gesamtampel der Fassade als Farbpunkt. */
   ampel?: boolean;
@@ -28,6 +28,8 @@ export const TILES: Tile[] = [
   { id: "devops", label: "DevOps", glyph: "◈", kind: "url", urls: FASSADE.devops, ampel: true },
   { id: "agenten", label: "Agenten", glyph: "◉", kind: "view", view: "agents" },
   { id: "gespraech", label: "Chat", glyph: "❝", kind: "view", view: "gespraech" },
+  // clawd GH#3694: noVNC-Huelle (nur ansehen / bedienen), eigene Anmeldung am Server; extern, nie eingebettet.
+  { id: "browser", label: "Browser live", glyph: "◱", kind: "extern", urls: ["https://agentic-movers.com/vnc-biz/live.html"] },
   { id: "dashboard", label: "Dashboard", glyph: "▦", kind: "url", urls: ["https://dashboard.agentic-movers.com/"] },
   { id: "video", label: "Videos", glyph: "▶", kind: "url", urls: ["https://video.agentic-movers.com/"] },
   { id: "einstellungen", label: "Optionen", glyph: "⚙", kind: "view", view: "settings" },
