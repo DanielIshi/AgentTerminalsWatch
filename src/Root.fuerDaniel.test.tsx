@@ -27,14 +27,14 @@ afterEach(() => {
 });
 
 describe("Knopf Fuer Daniel", () => {
-  it("erscheint in Daniels Fassung und oeffnet exakt die Bauakte extern", async () => {
+  it("erscheint in Daniels Fassung und oeffnet Microsoft To Do extern", async () => {
     appId.id = "com.spocky.agentterminals.daniel";
     const open = vi.spyOn(window, "open").mockReturnValue(null);
     render(<Root />);
     const nav = within(screen.getByRole("navigation"));
     const knopf = await nav.findByRole("button", { name: "Für Daniel" });
     fireEvent.click(knopf);
-    expect(open).toHaveBeenCalledWith("https://agentic-movers.com/bauakte/fuer_daniel.html", "_blank", "noopener");
+    expect(open).toHaveBeenCalledWith("https://to-do.live.com/tasks/inbox", "_blank", "noopener");
   });
 
   it("fehlt in der verkauften Fassung", async () => {
