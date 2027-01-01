@@ -215,6 +215,18 @@ describe("Schutz: Auto-Review schaltet sich selbst aus", () => {
 describe("G8: neuer Entwurf mit vorher und nachher", () => {
   const neu = () => karte(1, { einstufung: "ausdruecklich", fassung: 2, text: "Neuer Text", vorher: { text: "Alter Text", grund: "Nein, weil zu dunkel", medium: "bild" } });
 
+  it("draengt sich nicht vor die Karte, die gerade gross ist", async () => {
+    server.karten = [karte(1), karte(2)];
+    await imModus({ auto: false });
+    await tippe("Ja");
+    lade();
+    server.karten = [neu(), karte(2)];
+    await warte(31_000);
+    expect(modus().textContent).toContain("Text 2");
+    await tippe("Später");
+    expect(modus().textContent).toContain("Neuer Text");
+  });
+
   it("zeigt beide Fassungen und den Grund; nur ausdrueckliches Ja", async () => {
     server.karten = [neu()];
     await imModus();

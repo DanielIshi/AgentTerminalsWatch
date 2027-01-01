@@ -28,19 +28,20 @@ export interface ReviewModusProps {
 
 export default function ReviewModus({ reviews, startId, auto, onSchliessen }: ReviewModusProps) {
   // Reihenfolge dieses Durchgangs, beginnend bei der angetippten Karte; Neues haengt hinten an.
+  // Gefuehrt je Fassung: ein neuer Entwurf draengt sich nicht vor die gezeigte Karte.
   const folge = useRef<string[]>([]);
-  const neu = reviews.offen.map((k) => k.id).filter((i) => !folge.current.includes(i));
+  const offen = new Map(reviews.offen.map((k) => [`${k.id}:${k.fassung ?? 1}`, k]));
+  const neu = [...offen.keys()].filter((i) => !folge.current.includes(i));
   if (neu.length) {
-    const ab = folge.current.length ? 0 : Math.max(0, neu.indexOf(startId));
+    const ab = folge.current.length ? 0 : Math.max(0, neu.findIndex((i) => offen.get(i)!.id === startId));
     folge.current = [...folge.current, ...neu.slice(ab), ...neu.slice(0, ab)];
   }
   const [spaeter, setSpaeter] = useState<string[]>([]);
-  const offen = new Map(reviews.offen.map((k) => [k.id, k]));
-  const id = folge.current.find((i) => offen.has(i) && !spaeter.includes(i));
-  const karte = id ? offen.get(id) : undefined;
+  const stelle = folge.current.find((i) => offen.has(i) && !spaeter.includes(i));
+  const karte = stelle ? offen.get(stelle) : undefined;
 
   const { sichtbar, vorne } = useVordergrund();
-  useVordergrundMeldung(reviews, id, sichtbar);
+  useVordergrundMeldung(reviews, karte?.id, sichtbar);
 
   // Android-Zuruecktaste schliesst den Modus.
   const schliessen = useRef(onSchliessen);
@@ -54,7 +55,7 @@ export default function ReviewModus({ reviews, startId, auto, onSchliessen }: Re
   return (
     <div className="rm" role="dialog" aria-modal="true" aria-label="Review">
       <div className="rm-kopf">
-        <span>{karte ? `${folge.current.indexOf(karte.id) + 1} von ${folge.current.length}` : "Review"}</span>
+        <span>{stelle ? `${folge.current.indexOf(stelle) + 1} von ${folge.current.length}` : "Review"}</span>
         <button type="button" className="rm-auto" aria-pressed={auto.an} onClick={() => auto.setzen(!auto.an)}>
           Auto-Review: {auto.an ? "AN" : "AUS"}
         </button>
@@ -65,7 +66,7 @@ export default function ReviewModus({ reviews, startId, auto, onSchliessen }: Re
       {auto.hinweis && <div className="rm-nur" role="status">{auto.hinweis}</div>}
       <Rueckholen reviews={reviews} onTipp={auto.getippt} />
       {karte ? (
-        <Karte key={`${karte.id}:${karte.fassung ?? 1}`} karte={karte} reviews={reviews} auto={auto} vorne={vorne} onSpaeter={() => setSpaeter((s) => [...s, karte.id])} />
+        <Karte key={stelle} karte={karte} reviews={reviews} auto={auto} vorne={vorne} onSpaeter={() => setSpaeter((s) => [...s, stelle!])} />
       ) : (
         <div className="rm-ende">
           <p>{reviews.offen.length ? `Durch. ${reviews.offen.length} noch offen.` : "Nichts offen."}</p>
