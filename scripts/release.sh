@@ -46,7 +46,18 @@ COMMIT="$(git rev-parse --short=7 HEAD)"
 VCODE="$(git rev-list --count HEAD)"
 echo "== Release $COMMIT (versionCode $VCODE) =="
 
-nice -n 19 ionice -c3 npx vitest run src tests
+# ATW_TEST_HOST=user@host: dieselben Tests am selben Commit auf einem ruhigen Rechner (01.01.2027: auf netcup1
+# unter Last dreimal je andere Zeitgrenzen gerissen, auf hetzner 794 gruen). Rot dort bricht genauso ab.
+if [ -n "${ATW_TEST_HOST:-}" ]; then
+  TDIR="atw-release-test-$COMMIT"
+  git archive HEAD | ssh -o ConnectTimeout=10 "$ATW_TEST_HOST" "mkdir -p ~/$TDIR && tar x -C ~/$TDIR"
+  rc=0
+  ssh "$ATW_TEST_HOST" "cd ~/$TDIR && nice -n 10 npm ci --no-audit --no-fund >/dev/null && nice -n 10 npx vitest run src tests" || rc=$?
+  ssh "$ATW_TEST_HOST" "rm -rf ~/$TDIR"
+  [ "$rc" = 0 ] || { echo "FEHLER: Tests auf $ATW_TEST_HOST rot (rc=$rc)" >&2; exit 1; }
+else
+  nice -n 19 ionice -c3 npx vitest run src tests
+fi
 nice -n 19 ionice -c3 python3 -m pytest tests/test_make_ota.py -q
 
 if [ "$DO_WEB" = 1 ]; then
