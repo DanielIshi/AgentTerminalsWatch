@@ -381,8 +381,8 @@ export function createSpracheClient(
   const reviewListe = async <T>(): Promise<T> => (await angemeldet("/api/atw/reviews")).json() as Promise<T>;
   const reviewMedium = async (karte: string, vorher = false): Promise<Blob> =>
     (await angemeldet(`/api/atw/reviews/medium/${encodeURIComponent(karte)}${vorher ? "?vorher=true" : ""}`)).blob();
-  const reviewVordergrund = async <T>(karte: string | null): Promise<T> =>
-    (await angemeldet("/api/atw/reviews/vordergrund", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ karte }) })).json() as Promise<T>;
+  const reviewVordergrund = async <T>(leib: object): Promise<T> =>
+    (await angemeldet("/api/atw/reviews/vordergrund", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(leib) })).json() as Promise<T>;
   const reviewAntwort = async (leib: object): Promise<void> => {
     await angemeldet("/api/atw/reviews/antwort", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(leib) });
   };

@@ -7,7 +7,7 @@ import type { Reviews } from "./useReviews";
 
 export const MELDE_MS = 1_000;
 
-export function useVordergrundMeldung(reviews: Reviews, karte: string | undefined, sichtbar: boolean): void {
+export function useVordergrundMeldung(reviews: Reviews, karte: string | undefined, fassung: number, sichtbar: boolean): void {
   const ziel = useRef(reviews);
   ziel.current = reviews;
   const gemeldet = useRef(false);
@@ -22,7 +22,7 @@ export function useVordergrundMeldung(reviews: Reviews, karte: string | undefine
     const melden = () => {
       gemeldet.current = true;
       ziel.current
-        .vordergrund(karte)
+        .vordergrund(karte, fassung)
         .then((lage) => {
           if (lage?.gehalten) ziel.current.merkeGehalten(karte);
           if (lage?.status && lage.status !== "offen") void ziel.current.neuLaden();
@@ -32,7 +32,7 @@ export function useVordergrundMeldung(reviews: Reviews, karte: string | undefine
     melden();
     const iv = window.setInterval(melden, MELDE_MS);
     return () => window.clearInterval(iv);
-  }, [karte, sichtbar]);
+  }, [karte, fassung, sichtbar]);
 
   useEffect(() => abmelden.current, []);
 }

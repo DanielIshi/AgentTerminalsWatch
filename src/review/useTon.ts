@@ -44,6 +44,7 @@ export function useTon(url: string | undefined, video: () => HTMLVideoElement | 
         void v.play()?.catch(() => undefined);
         quelle.loop = v.loop;
       }
+      quelle.onended = () => kontext.current === k && aus(); // ausgeklungen: der Countdown darf wieder
       quelle.start();
     } catch {
       aus();

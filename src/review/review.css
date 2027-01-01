@@ -64,3 +64,6 @@
 .rm-spalten .rm-bild { flex: 1 1 55%; min-height: 0; display: flex; align-items: center; justify-content: center; }
 .rm-spalten img, .rm-spalten video { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; }
 .rm-spalten p { flex: 1 1 45%; min-height: 0; overflow: auto; margin: 0; font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.rm-rueckfrage { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; padding: 8px; border: 2px solid #e5637a; border-radius: 12px; background: #2a1219; font-weight: 700; text-align: center; }
+.rm-rueckfrage span { flex-basis: 100%; }

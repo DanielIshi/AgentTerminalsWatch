@@ -18,15 +18,26 @@ import type { Aktion, ReviewKarte, Reviews } from "./useReviews";
 
 /** Ein Doppeltipp darf die naechste Karte nicht mit beantworten. */
 export const SPERRE_MS = 600;
+/** So lange nach einem Kartenwechsel kann ein Nein noch der vorigen Karte gelten. */
+export const NACH_WECHSEL_MS = 1_500;
 
 export interface ReviewModusProps {
   reviews: Reviews;
   startId: string;
   auto: AutoReview;
+  /** In der App wird gerade vorgelesen oder aufgenommen: der Countdown steht. */
+  spricht?: boolean;
   onSchliessen: () => void;
 }
 
-export default function ReviewModus({ reviews, startId, auto, onSchliessen }: ReviewModusProps) {
+interface Anzeige {
+  stelle: string;
+  karte: ReviewKarte;
+}
+/** Angeheftet, solange getippt wird; zurueckZu: die Karte, von der die Rueckfrage kam. */
+type Fest = Anzeige & { nein?: boolean; zurueckZu?: Anzeige };
+
+export default function ReviewModus({ reviews, startId, auto, spricht = false, onSchliessen }: ReviewModusProps) {
   // Reihenfolge dieses Durchgangs, beginnend bei der angetippten Karte; Neues haengt hinten an.
   // Gefuehrt je Fassung: ein neuer Entwurf draengt sich nicht vor die gezeigte Karte.
   const folge = useRef<string[]>([]);
@@ -37,11 +48,46 @@ export default function ReviewModus({ reviews, startId, auto, onSchliessen }: Re
     folge.current = [...folge.current, ...neu.slice(ab), ...neu.slice(0, ab)];
   }
   const [spaeter, setSpaeter] = useState<string[]>([]);
-  const stelle = folge.current.find((i) => offen.has(i) && !spaeter.includes(i));
-  const karte = stelle ? offen.get(stelle) : undefined;
+  const [fest, setFest] = useState<Fest | null>(null);
+  const [rueckfrage, setRueckfrage] = useState<Anzeige | null>(null);
+  const gezeigt = useRef<Anzeige>();
+  const vorige = useRef<Anzeige>();
+  const gewechseltUm = useRef(0);
+  const abgelehnt = useRef(new Set<string>());
+
+  // Die gezeigte Karte bleibt, solange sie offen ist: was zurueckkehrt, wartet dahinter.
+  const frei = (s: string) => offen.has(s) && !spaeter.includes(s);
+  const stelle = fest?.stelle ?? (gezeigt.current && frei(gezeigt.current.stelle) ? gezeigt.current.stelle : folge.current.find(frei));
+  const karte = stelle ? (offen.get(stelle) ?? fest?.karte) : undefined;
+  if (gezeigt.current?.stelle !== stelle && !fest) {
+    vorige.current = gezeigt.current;
+    gewechseltUm.current = Date.now();
+  }
+  gezeigt.current = stelle && karte ? { stelle, karte } : undefined;
 
   const { sichtbar, vorne } = useVordergrund();
-  useVordergrundMeldung(reviews, karte?.id, sichtbar);
+  useVordergrundMeldung(reviews, karte?.id, karte?.fassung ?? 1, sichtbar);
+
+  /** true: der Tipp kam so kurz nach dem Wechsel, dass erst gefragt wird, wem er gilt. */
+  const meintVorige = () => {
+    const v = vorige.current;
+    if (!v || abgelehnt.current.has(v.stelle) || Date.now() - gewechseltUm.current >= NACH_WECHSEL_MS) return false;
+    setRueckfrage(v);
+    return true;
+  };
+  const vorigeAblehnen = () => {
+    if (!rueckfrage) return;
+    reviews.halten(rueckfrage.karte.id, rueckfrage.karte.fassung ?? 1);
+    auto.getippt();
+    setFest({ ...rueckfrage, nein: true, zurueckZu: gezeigt.current });
+    setRueckfrage(null);
+  };
+  const tippt = (an: boolean) => {
+    setRueckfrage(null);
+    if (an) return setFest((f) => f ?? gezeigt.current ?? null);
+    if (fest?.zurueckZu) gezeigt.current = fest.zurueckZu;
+    setFest(null);
+  };
 
   // Android-Zuruecktaste schliesst den Modus.
   const schliessen = useRef(onSchliessen);
@@ -65,8 +111,27 @@ export default function ReviewModus({ reviews, startId, auto, onSchliessen }: Re
       {reviews.fehler && <div className="rm-fehler">Reviews nicht abrufbar: {reviews.fehler}</div>}
       {auto.hinweis && <div className="rm-nur" role="status">{auto.hinweis}</div>}
       <Rueckholen reviews={reviews} onTipp={auto.getippt} />
+      {rueckfrage && (
+        <div className="rm-rueckfrage" role="alertdialog" aria-label="Vorige Karte ablehnen?">
+          <span>Vorige Karte ablehnen? {rueckfrage.karte.art}</span>
+          <button type="button" className="rm-nein" onClick={vorigeAblehnen}>Vorige ablehnen</button>
+          <button type="button" onClick={() => setRueckfrage(null)}>Abbrechen</button>
+        </div>
+      )}
       {karte ? (
-        <Karte key={stelle} karte={karte} reviews={reviews} auto={auto} vorne={vorne} onSpaeter={() => setSpaeter((s) => [...s, stelle!])} />
+        <Karte
+          key={fest?.nein ? `${stelle}:nein` : stelle}
+          karte={karte}
+          reviews={reviews}
+          auto={auto}
+          vorne={vorne}
+          startEingabe={fest?.nein ? "nein" : null}
+          pausiert={!!rueckfrage || spricht}
+          meintVorige={meintVorige}
+          onTippt={tippt}
+          onAbgelehnt={() => abgelehnt.current.add(stelle!)}
+          onSpaeter={() => setSpaeter((s) => [...s, stelle!])}
+        />
       ) : (
         <div className="rm-ende">
           <p>{reviews.offen.length ? `Durch. ${reviews.offen.length} noch offen.` : "Nichts offen."}</p>
@@ -81,17 +146,25 @@ interface KartenProps {
   reviews: Reviews;
   auto: AutoReview;
   vorne: boolean;
+  startEingabe: "nein" | null;
+  pausiert: boolean;
+  meintVorige: () => boolean;
+  onTippt: (an: boolean) => void;
+  onAbgelehnt: () => void;
   onSpaeter: () => void;
 }
 
-function Karte({ karte, reviews, auto, vorne, onSpaeter }: KartenProps) {
-  const medium = reviews.medien[karte.id];
+function Karte({ karte, reviews, auto, vorne, startEingabe, pausiert, meintVorige, onTippt, onAbgelehnt, onSpaeter }: KartenProps) {
+  const medium = reviews.material(karte);
+  const fassung = karte.fassung ?? 1;
   const url = medium && "url" in medium ? medium.url : undefined;
   const [geladen, setGeladen] = useState(false);
   const [kaputt, setKaputt] = useState(false);
   const [clipZuEnde, setClipZuEnde] = useState(false);
   const [bereit, setBereit] = useState(false);
-  const [eingabe, setEingabe] = useState<"nein" | "kommentar" | null>(null);
+  const [eingabe, setEingabe] = useState<"nein" | "kommentar" | null>(startEingabe);
+  const tipptRef = useRef(false);
+  tipptRef.current = eingabe !== null;
   const [grund, setGrund] = useState("");
   const [kommentiert, setKommentiert] = useState(false);
   const [sendet, setSendet] = useState(false);
@@ -118,16 +191,21 @@ function Karte({ karte, reviews, auto, vorne, onSpaeter }: KartenProps) {
     setFehler("");
     try {
       const mitWort = aktion === "nein" || aktion === "kommentar";
-      await reviews.antworten(karte.id, aktion, { grund: mitWort ? grund.trim() : "", medium_geladen: geladen, durch_zeit });
+      await reviews.antworten(karte.id, aktion, { fassung, grund: mitWort ? grund.trim() : "", medium_geladen: geladen, durch_zeit });
       if (durch_zeit) auto.zeitJa();
       else auto.getippt();
       if (aktion === "spaeter") onSpaeter();
+      if (aktion === "nein") {
+        onAbgelehnt();
+        onTippt(false);
+      }
       if (aktion === "kommentar") {
         setKommentiert(true);
         setEingabe(null);
         setGrund("");
         setSendet(false);
-      }
+        onTippt(false);
+      } else if (aktion !== "nein" && tipptRef.current) setSendet(false); // Nein kam dazwischen: weiter tippen
     } catch (e) {
       setFehler(`Nicht eingetragen: ${(e as Error)?.message ?? e}`); // kein zweiter Versuch von selbst
       setSendet(false);
@@ -138,14 +216,22 @@ function Karte({ karte, reviews, auto, vorne, onSpaeter }: KartenProps) {
   const zu = !bereit || sendet;
   const darfZeit = karte.einstufung === "zeit_erlaubt" && !reviews.gehalten.has(karte.id);
   const gesehen = geladen && (karte.medium !== "video" || clipZuEnde);
-  const moeglich = auto.an && darfZeit && !reviews.gestoppt && !ladeFehler && !fehler;
+  // Laeuft der Ton der Karte oder spricht die App selbst, steht der Countdown. Ob Daniel
+  // spricht, erkennt sie nicht: im Review-Modus ruht das Mikrofon.
+  const moeglich = auto.an && darfZeit && !reviews.gestoppt && !ladeFehler && !fehler && !ton.an && !pausiert;
   const rest = useCountdown(moeglich && gesehen && vorne && !sendet, () => void antworte("ja", true));
 
   /** Nein und Kommentar halten die Karte sofort an, auch innerhalb der Doppeltipp-Sperre. */
   const oeffneEingabe = (art: "nein" | "kommentar") => {
-    reviews.halten(karte.id);
+    if (meintVorige()) return;
+    reviews.halten(karte.id, fassung);
     auto.getippt();
     setEingabe(art);
+    onTippt(true);
+  };
+  const schliesseEingabe = () => {
+    setEingabe(null);
+    onTippt(false);
   };
 
   const inhalt = ladeFehler ? (
@@ -181,7 +267,7 @@ function Karte({ karte, reviews, auto, vorne, onSpaeter }: KartenProps) {
         <span>{karte.ziel} · {karte.wann}</span>
       </div>
       {karte.vorher ? (
-        <Vergleich vorher={karte.vorher} material={reviews.vorher[karte.id]} text={karte.text} neu={inhalt} />
+        <Vergleich vorher={karte.vorher} material={reviews.material(karte, true)} text={karte.text} neu={inhalt} />
       ) : (
         <div className="rm-medium">{inhalt}</div>
       )}
@@ -211,7 +297,7 @@ function Karte({ karte, reviews, auto, vorne, onSpaeter }: KartenProps) {
             onChange={(e) => setGrund(e.target.value)}
           />
           <div className="rm-knoepfe">
-            <button type="button" onClick={() => setEingabe(null)}>Zurück</button>
+            <button type="button" onClick={schliesseEingabe}>Zurück</button>
             {eingabe === "nein" ? (
               <button type="button" className="rm-nein" disabled={zu} onClick={() => void antworte("nein")}>Nein senden</button>
             ) : (
@@ -221,9 +307,9 @@ function Karte({ karte, reviews, auto, vorne, onSpaeter }: KartenProps) {
         </div>
       ) : (
         <>
-          <button type="button" className="rm-kommentar" disabled={sendet} onClick={() => oeffneEingabe("kommentar")}>Kommentar</button>
+          <button type="button" className="rm-kommentar" onClick={() => oeffneEingabe("kommentar")}>Kommentar</button>
           <div className="rm-knoepfe">
-            <button type="button" className="rm-nein" disabled={sendet} onClick={() => oeffneEingabe("nein")}>Nein</button>
+            <button type="button" className="rm-nein" onClick={() => oeffneEingabe("nein")}>Nein</button>
             <button type="button" disabled={zu} onClick={() => void antworte("spaeter")}>Später</button>
             <button type="button" className="rm-ja" disabled={zu || !geladen || !!ladeFehler || reviews.gestoppt} onClick={(e) => { e.currentTarget.blur(); void antworte("ja"); }}>Ja</button>
           </div>

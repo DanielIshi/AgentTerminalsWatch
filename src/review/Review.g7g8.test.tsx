@@ -30,8 +30,25 @@ const server = {
   posts: [] as Record<string, unknown>[],
   vordergrund: [] as (string | null)[],
   medien: [] as string[],
+  meldungen: [] as Record<string, unknown>[],
+  ohneNetz: false,
+  /** Haelt die Antwort auf ein Ja zurueck, bis der Test sie freigibt. */
+  haenger: null as Promise<void> | null,
 };
 const json = (body: unknown) => ({ ok: true, status: 200, statusText: "", json: async () => body, blob: async () => new Blob(["x"]), headers: new Headers() });
+
+/** Die echte Sprachoberflaeche; der Test darf ihr zusaetzlich eine Sprachphase unterschieben. */
+const stimme = vi.hoisted(() => ({})) as { onState?: (s: unknown) => void };
+vi.mock("../voice/VoiceScreen", async (orig) => {
+  const echt = await orig<typeof import("../voice/VoiceScreen")>();
+  return {
+    ...echt,
+    default: (p: Parameters<typeof echt.default>[0]) => {
+      stimme.onState = p.onState as never;
+      return <echt.default {...p} />;
+    },
+  };
+});
 
 async function netz(url: string, init?: RequestInit) {
   const ziel = new URL(url, "http://x");
@@ -43,12 +60,15 @@ async function netz(url: string, init?: RequestInit) {
     return json({});
   }
   if (pfad === "/api/atw/reviews/vordergrund") {
+    server.meldungen.push(JSON.parse(String(init?.body)));
     server.vordergrund.push(JSON.parse(String(init?.body)).karte);
     return json(server.lage);
   }
   if (pfad === "/api/atw/reviews/antwort") {
     const leib = JSON.parse(String(init?.body));
+    if (server.ohneNetz) throw new TypeError("Failed to fetch");
     server.posts.push(leib);
+    if (leib.aktion === "ja" && server.haenger) await server.haenger;
     if (["ja", "nein"].includes(leib.aktion))
       server.karten = server.karten.map((k) => (k.id === leib.karte ? { ...k, status: leib.aktion, durch_zeit: !!leib.durch_zeit, rueckholbar: leib.aktion === "ja" } : k));
     return json({ ok: true });
@@ -57,7 +77,7 @@ async function netz(url: string, init?: RequestInit) {
 }
 
 beforeEach(() => {
-  Object.assign(server, { karten: [1, 2, 3, 4, 5, 6].map((n) => karte(n)), lage: { status: "offen", gehalten: false }, posts: [], vordergrund: [], medien: [] });
+  Object.assign(server, { karten: [1, 2, 3, 4, 5, 6].map((n) => karte(n)), lage: { status: "offen", gehalten: false }, posts: [], vordergrund: [], medien: [], meldungen: [], ohneNetz: false, haenger: null });
   localStorage.setItem("CapacitorStorage.voice.user", "daniel");
   localStorage.setItem("CapacitorStorage.voice.password", "p");
   vi.stubGlobal("fetch", vi.fn(netz));
@@ -255,5 +275,171 @@ describe("G8: neuer Entwurf mit vorher und nachher", () => {
     await warte(31_000);
     expect(modus().textContent).toContain("Neuer Text");
     expect(server.medien).toEqual(["k1", "k1", "k1?vorher=true"]);
+  });
+});
+
+const kurz = (p: Record<string, unknown>) => [p.karte, p.aktion, p.grund, p.fassung];
+const tippeSofort = async (name: string | RegExp) => {
+  await act(async () => void fireEvent.click(knopf(name)));
+  await warte(50);
+};
+
+describe("Befund 2: ein Tipp gehoert zur sichtbaren Karte", () => {
+  it.each(["Nein", "Kommentar"])("%s kurz nach dem Wechsel trifft nicht die neue Karte, sondern fragt nach der vorigen", async (taste) => {
+    await imModus();
+    await ablaufen();
+    expect(modus().textContent).toContain("Text 2");
+    await tippeSofort(taste);
+    expect(im().queryByRole("textbox")).toBeNull();
+    expect(modus().textContent).toContain("Vorige Karte ablehnen?");
+    await warte(60_000);
+    expect(server.posts.map(kurz)).toEqual([["k1", "ja", "", 1]]);
+    await tippeSofort("Vorige ablehnen");
+    expect(modus().textContent).toContain("Text 1");
+    fireEvent.change(im().getByRole("textbox"), { target: { value: "doch nicht" } });
+    await tippe("Nein senden");
+    expect(server.posts.map(kurz).slice(1)).toEqual([
+      ["k1", "angehalten", "", 1],
+      ["k1", "nein", "doch nicht", 1],
+    ]);
+    expect(modus().textContent).toContain("Text 2");
+  });
+
+  it("Abbrechen laesst alles; spaeter gilt Nein wieder der sichtbaren Karte", async () => {
+    await imModus();
+    await ablaufen();
+    await tippeSofort("Nein");
+    await tippeSofort("Abbrechen");
+    await warte(2000);
+    await tippeSofort("Nein");
+    expect(server.posts[server.posts.length - 1]).toMatchObject({ karte: "k2", aktion: "angehalten" });
+  });
+
+  it("Nein, waehrend das Zeit-Ja noch unterwegs ist, haelt genau diese Karte", async () => {
+    let frei = () => {};
+    server.haenger = new Promise<void>((r) => (frei = r));
+    await imModus();
+    await warte(4100);
+    await tippeSofort("Nein");
+    await act(async () => frei());
+    await warte(100);
+    expect(modus().textContent).toContain("Text 1");
+    fireEvent.change(im().getByRole("textbox"), { target: { value: "zu spaet getippt" } });
+    await tippe("Nein senden");
+    expect(server.posts.map((p) => [p.karte, p.aktion])).toEqual([["k1", "ja"], ["k1", "angehalten"], ["k1", "nein"]]);
+  });
+});
+
+describe("Befund 3: jede Antwort nennt die gesehene Fassung", () => {
+  it("Ja, Spaeter und Zurueckholen", async () => {
+    server.karten = [karte(1, { fassung: 3 }), karte(2, { status: "ja", durch_zeit: true, rueckholbar: true, fassung: 2 })];
+    await imModus({ auto: false });
+    await tippe("Zurückholen");
+    await tippe("Ja");
+    expect(server.posts.map((p) => [p.karte, p.aktion, p.fassung])).toEqual([["k2", "zurueck", 2], ["k1", "ja", 3]]);
+  });
+
+  it("die Meldung der grossen Karte nennt Fassung und Geraet", async () => {
+    server.karten = [karte(1, { fassung: 2 })];
+    await imModus({ auto: false });
+    expect(server.meldungen[0]).toMatchObject({ karte: "k1", fassung: 2 });
+    expect(String(server.meldungen[0].geraet).length).toBeGreaterThan(6);
+  });
+});
+
+describe("Befund 5: angehalten wird ohne Netz nachgesendet", () => {
+  it("sobald das Netz zurueck ist, auch nach einem Neustart", async () => {
+    await imModus({ auto: false });
+    server.ohneNetz = true;
+    await tippeSofort("Nein");
+    expect(server.posts).toEqual([]);
+    cleanup();
+    vi.useRealTimers();
+    server.ohneNetz = false;
+    await imModus({ auto: false });
+    await warte(100);
+    expect(server.posts.map((p) => [p.karte, p.aktion, p.fassung])).toEqual([["k1", "angehalten", 1]]);
+  });
+
+  it("beim online-Ereignis, und nur einmal", async () => {
+    await imModus({ auto: false });
+    server.ohneNetz = true;
+    await tippeSofort("Nein");
+    server.ohneNetz = false;
+    await act(async () => void window.dispatchEvent(new Event("online")));
+    await warte(100);
+    await act(async () => void window.dispatchEvent(new Event("online")));
+    await warte(100);
+    expect(server.posts.map((p) => p.aktion)).toEqual(["angehalten"]);
+  });
+});
+
+describe("Befund 7: beim Tippen wechselt die Karte nicht", () => {
+  it.each([
+    ["anderswo abgelehnt", { status: "nein" }],
+    ["neuer Entwurf", { fassung: 2, text: "Neuer Text" }],
+  ])("%s: Karte und Text bleiben", async (_n, aenderung) => {
+    await imModus({ auto: false });
+    await tippe("Nein");
+    fireEvent.change(im().getByRole("textbox"), { target: { value: "mein halber Satz" } });
+    server.karten = server.karten.map((k) => (k.id === "k1" ? { ...k, ...aenderung } : k));
+    await warte(31_000);
+    expect(modus().textContent).toContain("Text 1");
+    expect((im().getByRole("textbox") as HTMLTextAreaElement).value).toBe("mein halber Satz");
+    await tippe("Nein senden");
+    expect(server.posts[server.posts.length - 1]).toMatchObject({ karte: "k1", aktion: "nein", grund: "mein halber Satz", fassung: 1 });
+  });
+
+  it("eine zurueckkehrende Karte draengt sich nicht vor die gezeigte", async () => {
+    server.karten = [karte(1), karte(2)];
+    await imModus({ auto: false });
+    await tippe("Ja");
+    lade();
+    server.karten = [karte(1), karte(2)];
+    await warte(31_000);
+    expect(modus().textContent).toContain("Text 2");
+  });
+});
+
+describe("Laeuft der Ton der Karte, steht der Countdown", () => {
+  it("erst nach dem Ende des Tons zaehlt er", async () => {
+    const quellen: { onended?: () => void }[] = [];
+    vi.stubGlobal("AudioContext", class {
+      destination = {};
+      decodeAudioData = async () => ({ duration: 10 });
+      createBufferSource = () => {
+        const q = { connect: () => {}, start: () => {}, loop: false, buffer: null, onended: undefined as undefined | (() => void) };
+        quellen.push(q);
+        return q;
+      };
+      close = async () => {};
+    });
+    const echt = netz;
+    vi.stubGlobal("fetch", vi.fn(async (u: string, i?: RequestInit) => (u.startsWith("blob:") ? ({ arrayBuffer: async () => new ArrayBuffer(8) } as never) : echt(u, i))));
+    server.karten = [karte(1, { medium: "video" })];
+    await imModus();
+    await tippeSofort("Ton an");
+    fireEvent.loadedData(modus().querySelector("video")!);
+    fireEvent.ended(modus().querySelector("video")!);
+    await warte(60_000);
+    expect(jas()).toEqual([]);
+    expect(countdown()).toBeNull();
+    await act(async () => quellen[0].onended!());
+    await warte(4100);
+    expect(jas()).toHaveLength(1);
+  });
+});
+
+describe("Wird in der App gesprochen, steht der Countdown", () => {
+  it.each(["playing", "recording"])("Sprachphase %s: kein Ja, bis sie endet", async (phase) => {
+    await imModus();
+    const melde = (p: string) => act(async () => stimme.onState?.({ phase: p, level: 0, busy: p !== "idle", textIn: "", textOut: "", agent: "", micAus: false }));
+    await melde(phase);
+    await warte(60_000);
+    expect(jas()).toEqual([]);
+    expect(countdown()).toBeNull();
+    await melde("idle");
+    await warte(4200);
+    expect(jas()).toHaveLength(1);
   });
 });

@@ -156,7 +156,7 @@ describe("Review-Modus", () => {
     ladeMedium();
     await tippe("Ja");
     await waitFor(() => expect(modus().textContent).toContain("Text zu Beitrag Zwei"));
-    expect(server.posts).toEqual([{ karte: "k1", aktion: "ja", medium_geladen: true, grund: "", durch_zeit: false }]);
+    expect(server.posts).toEqual([{ karte: "k1", fassung: 1, aktion: "ja", medium_geladen: true, grund: "", durch_zeit: false }]);
     expect((within(modus()).getByRole("button", { name: "Ja" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
@@ -263,7 +263,7 @@ describe("Auto-Review (G4, G5)", () => {
     expect(server.posts).toEqual([]);
     expect(within(modus()).getByTestId("countdown").textContent).toContain("1");
     await warte(100);
-    expect(server.posts).toEqual([{ karte: "k1", aktion: "ja", medium_geladen: true, grund: "", durch_zeit: true }]);
+    expect(server.posts).toEqual([{ karte: "k1", fassung: 1, aktion: "ja", medium_geladen: true, grund: "", durch_zeit: true }]);
     await warte(50);
     expect(modus().textContent).toContain("Text zu Beitrag Zwei");
   });

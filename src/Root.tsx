@@ -325,7 +325,7 @@ export default function Root() {
       </main>
 
       {(home || view.id === "agents") && <ReviewVorschau reviews={reviews} onOeffnen={oeffneReview} />}
-      {reviewStart !== null && <ReviewModus reviews={reviews} startId={reviewStart} auto={autoReview} onSchliessen={() => setReviewStart(null)} />}
+      {reviewStart !== null && <ReviewModus spricht={readingAloud || voice.phase === "playing" || voice.phase === "recording"} reviews={reviews} startId={reviewStart} auto={autoReview} onSchliessen={() => setReviewStart(null)} />}
 
       {compact && (
         <div
