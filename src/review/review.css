@@ -30,12 +30,12 @@
 .rm-kopf { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #94a8bd; font-size: 13px; }
 .rm-titel { display: flex; flex-direction: column; }
 .rm-titel span { color: #94a8bd; font-size: 13px; }
-.rm-medium { flex: 1 1 0; min-height: 100px; display: flex; align-items: center; justify-content: center; }
-.rm-medium img, .rm-medium video { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 10px; }
-.rm-text { flex: 0 1 auto; max-height: 32%; overflow: auto; font-size: 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rm-medium { flex: 0 1 auto; min-height: 100px; display: flex; align-items: center; justify-content: center; }
+.rm-medium img, .rm-medium video { width: 100%; height: 100%; min-height: 0; object-fit: contain; border-radius: 10px; }
+.rm-text { flex: 0 1 auto; min-height: 44px; max-height: 32%; overflow: auto; font-size: 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .rm-fehler { color: #ffd5dc; font-size: 13px; margin: 0; }
-.rm-knoepfe { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 10px; }
-.rm .rm-knoepfe button { min-height: 56px; }
+.rm-knoepfe { display: flex; flex-wrap: wrap; gap: 8px; }
+.rm .rm-knoepfe button { flex: 1 1 0; min-width: max-content; min-height: 56px; padding: 0 6px; white-space: nowrap; }
 .rm .rm-nein { border-color: #e5637a; color: #e5637a; }
 .rm .rm-ja { background: #3fbfae; border-color: #3fbfae; color: #08121f; }
 .rm-grund { display: flex; flex-direction: column; gap: 8px; }
@@ -54,7 +54,6 @@
 .rm-countdown { display: flex; flex-direction: column; gap: 4px; text-align: center; color: #6ea8fe; font-weight: 700; }
 .rm-countdown i { display: block; height: 8px; border-radius: 4px; background: #6ea8fe; align-self: flex-start; }
 
-.rm .rm-kommentar { align-self: center; min-height: 36px; font-weight: 400; }
 .rm-vergleich { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
 .rm-grund-alt { font-size: 13px; color: #f0b45c; max-height: 3.9em; overflow: auto; flex: none; }
 .rm-spalten { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -67,3 +66,24 @@
 
 .rm-rueckfrage { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; padding: 8px; border: 2px solid #e5637a; border-radius: 12px; background: #2a1219; font-weight: 700; text-align: center; }
 .rm-rueckfrage span { flex-basis: 100%; }
+
+.rm-karte { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 8px; touch-action: pan-y pinch-zoom; }
+.rm-karte * { touch-action: pan-y pinch-zoom; }
+.rm-karte > .rm-grund, .rm-karte > .rm-knoepfe { margin-top: auto; }
+.rm-stelle { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.rm .rm-stelle button { min-height: 40px; min-width: 40px; padding: 0; font-size: 22px; }
+.rm-anmerkungen { flex: 0 1 auto; min-height: 44px; max-height: 24%; overflow: auto; margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.rm-anmerkungen li { padding: 4px 10px; border-left: 3px solid #f0b45c; background: #172331; border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rm-anmerkungen li[data-von="antwort"] { border-color: #3fbfae; margin-left: 16px; }
+.rm-anmerkungen small { color: #94a8bd; }
+.rm-diktat { display: flex; align-items: center; gap: 8px; }
+.rm .rm-diktat button { min-height: 48px; }
+.rm .rm-diktat button[aria-pressed="true"] { background: #e5637a; border-color: #e5637a; color: #08121f; }
+.rm-gross { position: fixed; inset: 0; z-index: 9600; display: flex; flex-direction: column; gap: 8px; background: #000;
+  padding: calc(8px + env(safe-area-inset-top, 0px)) 8px calc(8px + env(safe-area-inset-bottom, 0px)); }
+.rm-gross > div { flex: 1; min-height: 0; overflow: auto; display: flex; align-items: safe center; justify-content: safe center; }
+.rm-gross img { max-width: 100%; max-height: 100%; }
+.rm-gross[data-nah] img { max-width: none; max-height: none; width: 250%; }
+.rm .rm-kopf button { padding: 0 8px; white-space: nowrap; }
+.rm-kopf { gap: 4px; }
+.rm .rm-kopf .rm-stelle button { padding: 0; }

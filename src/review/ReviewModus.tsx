@@ -10,6 +10,8 @@ import { Capacitor } from "@capacitor/core";
 import { App as CapApp } from "@capacitor/app";
 import Rueckholen from "./Rueckholen";
 import Vergleich from "./Vergleich";
+import Diktat from "./Diktat";
+import { useWischen } from "./useWischen";
 import type { AutoReview } from "./useAutoReview";
 import { useCountdown, useVordergrund } from "./useCountdown";
 import { useVordergrundMeldung } from "./useVordergrundMeldung";
@@ -54,10 +56,15 @@ export default function ReviewModus({ reviews, startId, auto, spricht = false, o
   const vorige = useRef<Anzeige>();
   const gewechseltUm = useRef(0);
   const abgelehnt = useRef(new Set<string>());
+  const [gross, setGross] = useState<string | null>(null);
+  // Wer wischt, liest: bis zur naechsten Antwort laeuft kein Countdown.
+  const [geblaettert, setGeblaettert] = useState(false);
+  const [, neuZeigen] = useState(0);
 
   // Die gezeigte Karte bleibt, solange sie offen ist: was zurueckkehrt, wartet dahinter.
   const frei = (s: string) => offen.has(s) && !spaeter.includes(s);
-  const stelle = fest?.stelle ?? (gezeigt.current && frei(gezeigt.current.stelle) ? gezeigt.current.stelle : folge.current.find(frei));
+  const ab = folge.current.indexOf(gezeigt.current?.stelle ?? "") + 1; // weiter hinter der beantworteten
+  const stelle = fest?.stelle ?? (gezeigt.current && frei(gezeigt.current.stelle) ? gezeigt.current.stelle : (folge.current.slice(ab).find(frei) ?? folge.current.find(frei)));
   const karte = stelle ? (offen.get(stelle) ?? fest?.karte) : undefined;
   if (gezeigt.current?.stelle !== stelle && !fest) {
     vorige.current = gezeigt.current;
@@ -67,6 +74,25 @@ export default function ReviewModus({ reviews, startId, auto, spricht = false, o
 
   const { sichtbar, vorne } = useVordergrund();
   useVordergrundMeldung(reviews, karte?.id, karte?.fassung ?? 1, sichtbar);
+
+  const reihe = folge.current.filter((s) => s === stelle || frei(s));
+  const nachbar = (richtung: 1 | -1) => (stelle ? reihe[reihe.indexOf(stelle) + richtung] : undefined);
+  /** Nur ansehen: entscheidet nichts. Die verlassene Karte haelt an, wenn Auto-Review laeuft. */
+  const blaettern = (richtung: 1 | -1) => {
+    const ziel = nachbar(richtung);
+    if (!ziel || !karte) return;
+    if (auto.an) {
+      reviews.halten(karte.id, karte.fassung ?? 1);
+      auto.getippt();
+      setGeblaettert(true);
+    }
+    setFest(null);
+    setRueckfrage(null);
+    vorige.current = undefined; // selbst gewechselt: ein Nein meint die neue Karte
+    gezeigt.current = { stelle: ziel, karte: offen.get(ziel)! };
+    neuZeigen((n) => n + 1);
+  };
+  const wisch = useWischen((r) => !!nachbar(r), blaettern);
 
   /** true: der Tipp kam so kurz nach dem Wechsel, dass erst gefragt wird, wem er gilt. */
   const meintVorige = () => {
@@ -91,7 +117,7 @@ export default function ReviewModus({ reviews, startId, auto, spricht = false, o
 
   // Android-Zuruecktaste schliesst den Modus.
   const schliessen = useRef(onSchliessen);
-  schliessen.current = onSchliessen;
+  schliessen.current = gross ? () => setGross(null) : onSchliessen; // erst die Grossansicht
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
     const h = CapApp.addListener("backButton", () => schliessen.current());
@@ -101,8 +127,12 @@ export default function ReviewModus({ reviews, startId, auto, spricht = false, o
   return (
     <div className="rm" role="dialog" aria-modal="true" aria-label="Review">
       <div className="rm-kopf">
-        <span>{stelle ? `${folge.current.indexOf(stelle) + 1} von ${folge.current.length}` : "Review"}</span>
-        <button type="button" className="rm-auto" aria-pressed={auto.an} onClick={() => auto.setzen(!auto.an)}>
+        <span className="rm-stelle">
+          <button type="button" aria-label="Vorige Karte" disabled={!nachbar(-1)} onClick={() => blaettern(-1)}>‹</button>
+          {stelle ? `${folge.current.indexOf(stelle) + 1} von ${folge.current.length}` : "Review"}
+          <button type="button" aria-label="Nächste Karte" disabled={!nachbar(1)} onClick={() => blaettern(1)}>›</button>
+        </span>
+        <button type="button" className="rm-auto" aria-pressed={auto.an} onClick={() => { setGeblaettert(false); auto.setzen(!auto.an); }}>
           Auto-Review: {auto.an ? "AN" : "AUS"}
         </button>
         <button type="button" onClick={onSchliessen}>Schließen</button>
@@ -119,6 +149,12 @@ export default function ReviewModus({ reviews, startId, auto, spricht = false, o
         </div>
       )}
       {karte ? (
+        <div
+          className="rm-karte"
+          {...wisch.handlers}
+          style={{ transform: wisch.zieht ? `translateX(${wisch.versatz}px)` : "", transition: wisch.zieht ? "none" : "transform .18s ease-out" }}
+          onClick={(e) => e.target instanceof HTMLImageElement && setGross(e.target.src)}
+        >
         <Karte
           key={fest?.nein ? `${stelle}:nein` : stelle}
           karte={karte}
@@ -126,17 +162,34 @@ export default function ReviewModus({ reviews, startId, auto, spricht = false, o
           auto={auto}
           vorne={vorne}
           startEingabe={fest?.nein ? "nein" : null}
-          pausiert={!!rueckfrage || spricht}
+          pausiert={!!rueckfrage || spricht || !!gross || geblaettert}
+          geblaettert={geblaettert}
+          onEntschieden={() => setGeblaettert(false)}
           meintVorige={meintVorige}
           onTippt={tippt}
           onAbgelehnt={() => abgelehnt.current.add(stelle!)}
           onSpaeter={() => setSpaeter((s) => [...s, stelle!])}
         />
+        </div>
       ) : (
         <div className="rm-ende">
           <p>{reviews.offen.length ? `Durch. ${reviews.offen.length} noch offen.` : "Nichts offen."}</p>
         </div>
       )}
+      {gross && (
+        <Grossansicht url={gross} onZu={() => setGross(null)} />
+      )}
+    </div>
+  );
+}
+
+/** Antippen wechselt zwischen ganz sichtbar und vergroessert (die WebView zoomt nicht mit zwei Fingern). */
+function Grossansicht({ url, onZu }: { url: string; onZu: () => void }) {
+  const [nah, setNah] = useState(false);
+  return (
+    <div className="rm-gross" data-nah={nah || undefined}>
+      <button type="button" onClick={onZu}>Großansicht schließen</button>
+      <div><img src={url} alt="Großansicht" onClick={() => setNah((n) => !n)} /></div>
     </div>
   );
 }
@@ -148,13 +201,17 @@ interface KartenProps {
   vorne: boolean;
   startEingabe: "nein" | null;
   pausiert: boolean;
+  geblaettert: boolean;
+  onEntschieden: () => void;
   meintVorige: () => boolean;
   onTippt: (an: boolean) => void;
   onAbgelehnt: () => void;
   onSpaeter: () => void;
 }
 
-function Karte({ karte, reviews, auto, vorne, startEingabe, pausiert, meintVorige, onTippt, onAbgelehnt, onSpaeter }: KartenProps) {
+const uhrzeit = (iso: string) => new Date(iso).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+
+function Karte({ karte, reviews, auto, vorne, startEingabe, pausiert, geblaettert, onEntschieden, meintVorige, onTippt, onAbgelehnt, onSpaeter }: KartenProps) {
   const medium = reviews.material(karte);
   const fassung = karte.fassung ?? 1;
   const url = medium && "url" in medium ? medium.url : undefined;
@@ -162,11 +219,21 @@ function Karte({ karte, reviews, auto, vorne, startEingabe, pausiert, meintVorig
   const [kaputt, setKaputt] = useState(false);
   const [clipZuEnde, setClipZuEnde] = useState(false);
   const [bereit, setBereit] = useState(false);
-  const [eingabe, setEingabe] = useState<"nein" | "kommentar" | null>(startEingabe);
+  const entwurf = `atw.review.entwurf.${karte.id}`; // begonnener Text bleibt an seiner Karte
+  const [notiz, setNotiz] = useState(() => localStorage.getItem(entwurf) ?? "");
+  const schreibeNotiz = (t: string) => {
+    localStorage.setItem(entwurf, t);
+    setNotiz(t);
+  };
+  /** Diktat haengt an; auch wenn die Karte inzwischen weggewischt ist, geht es an ihren Entwurf. */
+  const diktiert = (t: string) => {
+    const alt = localStorage.getItem(entwurf) ?? "";
+    schreibeNotiz(`${alt}${alt && !/\s$/.test(alt) ? " " : ""}${t}`.slice(0, 2000));
+  };
+  const [eingabe, setEingabe] = useState<"nein" | "kommentar" | null>(startEingabe ?? (notiz ? "kommentar" : null));
   const tipptRef = useRef(false);
   tipptRef.current = eingabe !== null;
   const [grund, setGrund] = useState("");
-  const [kommentiert, setKommentiert] = useState(false);
   const [sendet, setSendet] = useState(false);
   const [fehler, setFehler] = useState("");
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -190,22 +257,18 @@ function Karte({ karte, reviews, auto, vorne, startEingabe, pausiert, meintVorig
     setSendet(true);
     setFehler("");
     try {
-      const mitWort = aktion === "nein" || aktion === "kommentar";
-      await reviews.antworten(karte.id, aktion, { fassung, grund: mitWort ? grund.trim() : "", medium_geladen: geladen, durch_zeit });
+      await reviews.antworten(karte.id, aktion, { fassung, grund: aktion === "nein" ? grund.trim() : "", medium_geladen: geladen, durch_zeit });
       if (durch_zeit) auto.zeitJa();
-      else auto.getippt();
+      else {
+        auto.getippt();
+        onEntschieden();
+      }
       if (aktion === "spaeter") onSpaeter();
       if (aktion === "nein") {
         onAbgelehnt();
         onTippt(false);
       }
-      if (aktion === "kommentar") {
-        setKommentiert(true);
-        setEingabe(null);
-        setGrund("");
-        setSendet(false);
-        onTippt(false);
-      } else if (aktion !== "nein" && tipptRef.current) setSendet(false); // Nein kam dazwischen: weiter tippen
+      if (aktion !== "nein" && tipptRef.current) setSendet(false); // Nein kam dazwischen: weiter tippen
     } catch (e) {
       setFehler(`Nicht eingetragen: ${(e as Error)?.message ?? e}`); // kein zweiter Versuch von selbst
       setSendet(false);
@@ -230,9 +293,16 @@ function Karte({ karte, reviews, auto, vorne, startEingabe, pausiert, meintVorig
     onTippt(true);
   };
   const schliesseEingabe = () => {
+    if (eingabe === "kommentar") schreibeNotiz("");
     setEingabe(null);
     onTippt(false);
   };
+  const sendeNotiz = () => {
+    reviews.anmerken(karte.id, fassung, notiz.trim());
+    auto.getippt();
+    schliesseEingabe();
+  };
+  const anmerkungen = reviews.anmerkungen(karte);
 
   const inhalt = ladeFehler ? (
     <p className="rm-fehler">Bild oder Video nicht ladbar: {ladeFehler}</p>
@@ -252,6 +322,7 @@ function Karte({ karte, reviews, auto, vorne, startEingabe, pausiert, meintVorig
       onEnded={() => setClipZuEnde(true)}
       onClick={(e) => {
         if (e.currentTarget.paused) return void e.currentTarget.play()?.catch(() => undefined);
+        if (!ton.an) return ton.umschalten(); // erster Tipp: Ton; der naechste: Pause
         e.currentTarget.pause();
         ton.aus();
       }}
@@ -278,8 +349,18 @@ function Karte({ karte, reviews, auto, vorne, startEingabe, pausiert, meintVorig
       {!karte.vorher && <div className="rm-text">{karte.text}</div>}
       {reviews.gestoppt && <div className="rm-fehler">Gestoppt: Ja zählt zurzeit nicht.</div>}
       {fehler && <div className="rm-fehler" role="alert">{fehler}</div>}
-      {kommentiert && <div className="rm-nur">Kommentar eingetragen.</div>}
-      {auto.an && !darfZeit && <div className="rm-nur">{reviews.gehalten.has(karte.id) ? "Angehalten: nur noch ausdrückliches Ja" : "Nur ausdrückliches Ja"}</div>}
+      {anmerkungen.length > 0 && (
+        <ul className="rm-anmerkungen" aria-label="Anmerkungen">
+          {anmerkungen.map((a, i) => (
+            <li key={a.kennung || i} data-von={a.von}>
+              <small>{uhrzeit(a.zeit)}{a.von === "antwort" ? " · Antwort" : ""}</small> {a.text}
+              {a.stand && <small> · {a.stand === "wartet" ? "wird noch gesendet" : "vom Server nicht angenommen"}</small>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {auto.an && geblaettert && <div className="rm-nur">Durch Wischen angehalten.</div>}
+      {auto.an && !geblaettert && !darfZeit && <div className="rm-nur">{reviews.gehalten.has(karte.id) ? "Angehalten: nur noch ausdrückliches Ja" : "Nur ausdrückliches Ja"}</div>}
       {moeglich && !eingabe && (
         <div className="rm-countdown" data-testid="countdown">
           <span>{karte.medium === "video" && !clipZuEnde ? "Countdown nach dem Clip" : `Freigabe in ${Math.ceil(rest / 1000)} s`}</span>
@@ -289,27 +370,28 @@ function Karte({ karte, reviews, auto, vorne, startEingabe, pausiert, meintVorig
       {eingabe ? (
         <div className="rm-grund">
           <textarea
-            aria-label={eingabe === "nein" ? "Grund (freiwillig)" : "Kommentar"}
-            placeholder={eingabe === "nein" ? "Grund (freiwillig, damit entsteht ein neuer Entwurf)" : "Kommentar"}
+            aria-label={eingabe === "nein" ? "Grund (freiwillig)" : "Anmerkung"}
+            placeholder={eingabe === "nein" ? "Grund (freiwillig, damit entsteht ein neuer Entwurf)" : "Anmerkung tippen oder sprechen"}
             rows={2}
             maxLength={2000}
-            value={grund}
-            onChange={(e) => setGrund(e.target.value)}
+            value={eingabe === "nein" ? grund : notiz}
+            onChange={(e) => (eingabe === "nein" ? setGrund : schreibeNotiz)(e.target.value)}
           />
+          <Diktat erkenne={reviews.erkenne} onText={eingabe === "nein" ? (t) => setGrund((g) => `${g} ${t}`.trim().slice(0, 2000)) : diktiert} />
           <div className="rm-knoepfe">
             <button type="button" onClick={schliesseEingabe}>Zurück</button>
             {eingabe === "nein" ? (
               <button type="button" className="rm-nein" disabled={zu} onClick={() => void antworte("nein")}>Nein senden</button>
             ) : (
-              <button type="button" disabled={zu || !grund.trim()} onClick={() => void antworte("kommentar")}>Kommentar senden</button>
+              <button type="button" disabled={!notiz.trim()} onClick={sendeNotiz}>Anmerkung senden</button>
             )}
           </div>
         </div>
       ) : (
         <>
-          <button type="button" className="rm-kommentar" onClick={() => oeffneEingabe("kommentar")}>Kommentar</button>
           <div className="rm-knoepfe">
             <button type="button" className="rm-nein" onClick={() => oeffneEingabe("nein")}>Nein</button>
+            <button type="button" onClick={() => oeffneEingabe("kommentar")}>Anmerkung</button>
             <button type="button" disabled={zu} onClick={() => void antworte("spaeter")}>Später</button>
             <button type="button" className="rm-ja" disabled={zu || !geladen || !!ladeFehler || reviews.gestoppt} onClick={(e) => { e.currentTarget.blur(); void antworte("ja"); }}>Ja</button>
           </div>

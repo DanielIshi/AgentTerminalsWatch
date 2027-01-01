@@ -22,6 +22,7 @@ export interface ReviewKarte {
   text: string;
   /** Nur "zeit_erlaubt" bekommt einen Countdown; alles andere braucht ein ausdrueckliches Ja. */
   einstufung?: string;
+  anmerkungen?: Anmerkung[];
   durch_zeit?: boolean;
   rueckholbar?: boolean;
   /** Ab 2: neu vorgelegter Entwurf derselben Karte, dann mit vorher. */
@@ -54,6 +55,11 @@ export interface Reviews {
   gehalten: ReadonlySet<string>;
   /** Angetipptes Nein oder Kommentar: ueberlebt den App-Neustart und geht (auch spaeter) an den Server. */
   halten(karte: string, fassung: number): void;
+  /** Anmerkung: gilt sofort, geht (auch spaeter) an den Server, entscheidet nichts. */
+  anmerken(karte: string, fassung: number, text: string): void;
+  anmerkungen(karte: ReviewKarte): Anmerkung[];
+  /** Diktat ueber den Sprachweg der App (POST /api/stt). */
+  erkenne(ton: Blob): Promise<string>;
   /** Der Server weiss es schon; nur auf diesem Geraet merken. */
   merkeGehalten(karte: string): void;
   vordergrund(karte: string | null, fassung?: number): Promise<Lage>;
@@ -69,10 +75,26 @@ const NACHSENDEN = "atw.review.nachsenden";
 const GERAET = "atw.review.geraet";
 const schluessel = (k: ReviewKarte) => `${k.id}:${k.fassung ?? 1}`;
 
+export interface Anmerkung {
+  von: "daniel" | "antwort";
+  text: string;
+  zeit: string;
+  kennung: string;
+  /** Nur auf diesem Geraet: noch unterwegs oder vom Server abgewiesen. */
+  stand?: "wartet" | "abgewiesen";
+}
+
+/** Ohne kennung ein "angehalten", mit kennung eine Anmerkung. */
 interface Wartend {
   karte: string;
   fassung: number;
+  grund?: string;
+  kennung?: string;
+  verfasst?: string;
+  abgewiesen?: boolean;
 }
+
+const gleich = (a: Wartend, b: Wartend) => a.karte === b.karte && a.fassung === b.fassung && a.kennung === b.kennung;
 
 function wartende(): Wartend[] {
   try {
@@ -121,29 +143,56 @@ export function useReviews(): Reviews {
     return true;
   }, []);
   const merkeGehalten = useCallback((id: string) => void setzeGehalten(id, true), [setzeGehalten]);
+  const [wartend, setWartend] = useState(wartende);
+  const speichere = useCallback((liste: Wartend[]) => {
+    localStorage.setItem(NACHSENDEN, JSON.stringify(liste));
+    setWartend(liste);
+  }, []);
+  const neuLadenRef = useRef<() => Promise<void>>(async () => {});
   const sendetNach = useRef(false);
-  /** Noch nicht angekommene "angehalten"; ohne Netz bleiben sie liegen. */
+  /** Noch nicht Angekommenes der Reihe nach; ohne Netz bleibt es liegen. */
   const nachsenden = useCallback(async () => {
     if (sendetNach.current) return;
     sendetNach.current = true;
-    for (const w of wartende()) {
-      try {
-        await client.reviewAntwort({ karte: w.karte, fassung: w.fassung, aktion: "angehalten", medium_geladen: false, grund: "", durch_zeit: false });
-      } catch (e) {
-        if (!/HTTP (400|409|422)/.test(meldung(e))) continue; // nur eine endgueltige Absage erledigt es
+    try {
+      for (;;) {
+        const w = wartende().find((x) => !x.abgewiesen);
+        if (!w) break;
+        const { karte, fassung, grund = "", kennung = "", verfasst = "" } = w;
+        try {
+          await client.reviewAntwort({ karte, fassung, aktion: kennung ? "kommentar" : "angehalten", medium_geladen: false, grund, durch_zeit: false, ...(kennung ? { kennung, verfasst } : {}) });
+        } catch (e) {
+          if (!/HTTP (400|409|422)/.test(meldung(e))) break; // nur eine endgueltige Absage erledigt es
+          if (kennung) {
+            speichere(wartende().map((x) => (gleich(x, w) ? { ...x, abgewiesen: true } : x))); // der Text bleibt sichtbar
+            continue;
+          }
+        }
+        if (kennung) await neuLadenRef.current(); // erst zeigen, was der Server hat, dann hier loeschen
+        speichere(wartende().filter((x) => !gleich(x, w)));
       }
-      localStorage.setItem(NACHSENDEN, JSON.stringify(wartende().filter((x) => x.karte !== w.karte || x.fassung !== w.fassung)));
+    } finally {
+      sendetNach.current = false;
     }
-    sendetNach.current = false;
-  }, [client]);
+  }, [client, speichere]);
   const halten = useCallback(
     (id: string, fassung: number) => {
       setzeGehalten(id, true); // gilt hier sofort, der Server setzt es zusaetzlich durch
-      if (!wartende().some((w) => w.karte === id && w.fassung === fassung)) localStorage.setItem(NACHSENDEN, JSON.stringify([...wartende(), { karte: id, fassung }]));
+      if (!wartende().some((w) => gleich(w, { karte: id, fassung }))) speichere([...wartende(), { karte: id, fassung }]);
       void nachsenden();
     },
-    [nachsenden, setzeGehalten],
+    [nachsenden, setzeGehalten, speichere],
   );
+  const anmerken = useCallback(
+    (id: string, fassung: number, text: string) => {
+      setzeGehalten(id, true);
+      const kennung = `${geraeteKennung()}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      speichere([...wartende(), { karte: id, fassung, grund: text, kennung, verfasst: new Date().toISOString() }]);
+      void nachsenden();
+    },
+    [nachsenden, setzeGehalten, speichere],
+  );
+  const erkenne = useCallback(async (ton: Blob) => (await client.stt(ton)).text, [client]);
   const vordergrund = useCallback(
     (karte: string | null, fassung = 1) => client.reviewVordergrund<Lage>({ karte, fassung, geraet: geraeteKennung() }),
     [client],
@@ -179,7 +228,7 @@ export function useReviews(): Reviews {
       const s = await loadSettings(Preferences);
       if (!s.user || !s.password) throw new Error("nicht angemeldet, Zugangsdaten unter Einstellungen eintragen");
       cfg.current = { baseUrl: s.baseUrl, user: s.user, password: s.password };
-      await nachsenden();
+      void nachsenden();
       const neu = await client.reviewListe<ReviewListe>();
       if (meiner !== lauf.current) return;
       if (!Array.isArray(neu?.karten)) throw new Error("Antwort ohne Kartenliste");
@@ -190,6 +239,7 @@ export function useReviews(): Reviews {
       if (meiner === lauf.current) setFehler(meldung(e));
     }
   }, [client, ladeMedium, nachsenden]);
+  neuLadenRef.current = neuLaden;
 
   useEffect(() => {
     const abrufen = () => {
@@ -247,5 +297,12 @@ export function useReviews(): Reviews {
     merkeGehalten,
     vordergrund,
     material: (k, vorher) => medien[schluessel(k) + (vorher ? ":vorher" : "")],
+    anmerken,
+    erkenne,
+    anmerkungen: (k) => {
+      const da = k.anmerkungen ?? [];
+      const offen = wartend.filter((w) => w.karte === k.id && w.kennung && !da.some((a) => a.kennung === w.kennung));
+      return [...da, ...offen.map((w): Anmerkung => ({ von: "daniel", text: w.grund!, zeit: w.verfasst!, kennung: w.kennung!, stand: w.abgewiesen ? "abgewiesen" : "wartet" }))];
+    },
   };
 }

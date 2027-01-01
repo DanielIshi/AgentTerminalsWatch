@@ -69,6 +69,8 @@ async function netz(url: string, init?: RequestInit) {
     if (server.ohneNetz) throw new TypeError("Failed to fetch");
     server.posts.push(leib);
     if (leib.aktion === "ja" && server.haenger) await server.haenger;
+    if (leib.aktion === "kommentar")
+      server.karten = server.karten.map((k) => (k.id === leib.karte ? { ...k, anmerkungen: [{ von: "daniel", text: leib.grund, zeit: leib.verfasst, kennung: leib.kennung }] } : k));
     if (["ja", "nein"].includes(leib.aktion))
       server.karten = server.karten.map((k) => (k.id === leib.karte ? { ...k, status: leib.aktion, durch_zeit: !!leib.durch_zeit, rueckholbar: leib.aktion === "ja" } : k));
     return json({ ok: true });
@@ -128,18 +130,18 @@ describe("G7: Nein oder Kommentar haelt an", () => {
   it("Kommentar nach 3,9 s: kein Ja, Wortlaut geht an den Server, die Karte bleibt", async () => {
     await imModus();
     await warte(3900);
-    await act(async () => void fireEvent.click(knopf("Kommentar")));
+    await act(async () => void fireEvent.click(knopf("Anmerkung")));
     await warte(60_000);
-    expect(knopf("Kommentar senden").disabled).toBe(true);
+    expect(knopf("Anmerkung senden").disabled).toBe(true);
     fireEvent.change(im().getByRole("textbox"), { target: { value: "  Schrift bitte größer  " } });
-    await tippe("Kommentar senden");
+    await tippe("Anmerkung senden");
     await warte(60_000);
     expect(server.posts.map((p) => [p.karte, p.aktion, p.grund])).toEqual([
       ["k1", "angehalten", ""],
       ["k1", "kommentar", "Schrift bitte größer"],
     ]);
     expect(modus().textContent).toContain("Text 1");
-    expect(modus().textContent).toContain("Kommentar eingetragen");
+    expect(modus().textContent).toContain("Schrift bitte größer");
     expect(countdown()).toBeNull();
   });
 
@@ -285,7 +287,7 @@ const tippeSofort = async (name: string | RegExp) => {
 };
 
 describe("Befund 2: ein Tipp gehoert zur sichtbaren Karte", () => {
-  it.each(["Nein", "Kommentar"])("%s kurz nach dem Wechsel trifft nicht die neue Karte, sondern fragt nach der vorigen", async (taste) => {
+  it.each(["Nein", "Anmerkung"])("%s kurz nach dem Wechsel trifft nicht die neue Karte, sondern fragt nach der vorigen", async (taste) => {
     await imModus();
     await ablaufen();
     expect(modus().textContent).toContain("Text 2");
