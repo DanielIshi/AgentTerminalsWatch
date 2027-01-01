@@ -1,6 +1,8 @@
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 
+const NODE_MAJOR = Number(process.versions.node.split(".")[0]);
+
 // RAM-Krise 2026-06-14 (hostinger Load 100, 5 vitest-Zombies ~6.7 GB).
 // Worker-Pool-Limit verhindert, dass parallele Runs (z.B. zwei Worker
 // gleichzeitig `npm run test:watch` lassen oder Test-Run hängen bleibt)
@@ -30,6 +32,9 @@ export default defineConfig({
       threads: {
         minThreads: 1,
         maxThreads: 2,
+        // GH#6003: Ab Node 22 gibt es ein eingebautes localStorage; unter Node 26 verdeckt es das von
+        // jsdom (170 Tests rot). Die Option gilt hier fuer jeden Aufruf, auch npx vitest aus release.sh.
+        execArgv: NODE_MAJOR >= 22 ? ["--no-experimental-webstorage"] : [],
       },
     },
     maxConcurrency: 4,
