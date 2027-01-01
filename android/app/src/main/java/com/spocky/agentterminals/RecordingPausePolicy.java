@@ -65,8 +65,12 @@ final class RecordingPausePolicy {
         return fokusWeg ? "ton" : "";
     }
 
+    /**
+     * Nach dauerhaftem Fokusverlust: zwei Messungen in Folge ohne Wiedergabe und kein Anruf. Modus 3 zaehlt nicht,
+     * den setzt auch unser eigener WebView.
+     */
     static boolean andereAppFertig(boolean liefVorher, boolean laeuftJetzt, int modus) {
-        return false;
+        return !liefVorher && !laeuftJetzt && modus != 1 && modus != 2;
     }
 
     /** Fremd ist jede Aufnahme-Sitzung, die beim Start noch nicht offen war (eigene: Aufnahme und Blackbox). */

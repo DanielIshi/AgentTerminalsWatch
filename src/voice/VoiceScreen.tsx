@@ -49,6 +49,7 @@ import type { Tile } from "../home/tiles";
 type Phase = "idle" | "listening" | "recording" | "sending" | "playing";
 
 const FRAME_MS = 50;
+const HINTERGRUND_FRIST_MS = 30_000;
 /**
  * ATW#59: so lange darf "sending" dauern. Gemessen 31.12.: bis 67 s bei 40 s Ton (Upload, Erkennung,
  * Agent, erster Satz); Erkennung 0,06 s je Sekunde Ton, Mobil-Upload im schlechtesten Fall ~0,3 s.
@@ -222,6 +223,9 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   const imHintergrund = useRef(false);
   /** "resumed" kam, waehrend die App unsichtbar war. */
   const fortsetzenOffen = useRef(false);
+  const hintergrundFrist = useRef<number | null>(null);
+  /** Ab der ersten Pause bis zum Aufnahmeende: Blackbox aus. Ein Neustart waehrenddessen gaelte als fremde Aufnahme. */
+  const [blackboxGesperrt, setBlackboxGesperrt] = useState(false);
 
   const client = useMemo(
     () =>
@@ -269,8 +273,14 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase]);
 
+  const beendeHintergrundFrist = () => {
+    if (hintergrundFrist.current !== null) window.clearTimeout(hintergrundFrist.current);
+    hintergrundFrist.current = null;
+  };
   const pausiere = (grund: PauseGrund) => {
     fortsetzenOffen.current = false;
+    beendeHintergrundFrist();
+    setBlackboxGesperrt(true);
     if (!pauseRef.current) {
       pauseSeit.current = Date.now();
       micSession.current?.pause?.();
@@ -283,7 +293,13 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   };
   const setzeFort = () => {
     if (!pauseRef.current) return;
-    if (imHintergrund.current) { fortsetzenOffen.current = true; return; }
+    if (imHintergrund.current) {
+      fortsetzenOffen.current = true;
+      // Anruf vorbei, aber die App kommt nicht zurueck: Mikrofon freigeben wie bei jedem Wechsel (29.11.).
+      beendeHintergrundFrist();
+      hintergrundFrist.current = window.setTimeout(() => aufgebenRef.current(), HINTERGRUND_FRIST_MS);
+      return;
+    }
     // Die Pause zaehlt weder zur Obergrenze noch fuer den Phasen-Waechter.
     holdStart.current += Date.now() - pauseSeit.current;
     spracheTs.current = phaseTs.current = Date.now();
@@ -313,7 +329,9 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
       vorbei = true;
       pauseRef.current = null;
       fortsetzenOffen.current = false;
+      beendeHintergrundFrist();
       setPauseGrund(null);
+      setBlackboxGesperrt(false);
       handles.forEach((h) => void h.remove());
       void Promise.resolve(RecordingPause.stop()).catch(() => undefined);
     };
@@ -1358,7 +1376,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     }, []),
     // Android gibt nur EINER App Ton: Mikro aus (GH#5915), Manuell und Hintergrund geben das Mikrofon ganz
     // frei, damit Daniel ueber den Claude-Voice-Modus spricht und hier nur sieht und freigibt (31.12.2026).
-    blackboxSoll({ mode: settings.micMode, micAus: settings.micAus, appAktiv, loaded }),
+    blackboxSoll({ mode: settings.micMode, micAus: settings.micAus, appAktiv, loaded }) && !blackboxGesperrt,
   );
 
   // Freihand ist der STANDARD: nach Start, Anmeldung und OTA-Neustart hoert die App von selbst zu.
@@ -1397,6 +1415,13 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
 
   // App geht in den Hintergrund (z.B. Wechsel zu Telegram): Mikrofon vollstaendig freigeben,
   // sonst blockiert die App es dort. Freihand wird beim Zurueckkehren nur fortgesetzt, wenn es an war.
+  /** Verwirft die angehaltene Aufnahme im Hintergrund (derselbe Weg wie ein Wechsel ohne Anruf). */
+  const aufgebenRef = useRef(() => {});
+  aufgebenRef.current = () => {
+    pauseRef.current = null;
+    fortsetzenOffen.current = false;
+    lifecycle.current.pause();
+  };
   const setzeFortRef = useRef(setzeFort);
   setzeFortRef.current = setzeFort;
   const lifecycle = useRef({ pause: () => {}, resume: () => {} });
@@ -1423,6 +1448,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   };
   lifecycle.current.resume = () => {
     setAppAktiv(true);
+    beendeHintergrundFrist();
     if (fortsetzenOffen.current) { fortsetzenOffen.current = false; setzeFortRef.current(); }
     if (!wasFreihand.current) return;
     wasFreihand.current = false;
@@ -1857,7 +1883,12 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
         orbHandlers={{
           onPointerDown: orbDown,
           onPointerUp: orbUp,
-          onPointerCancel: orbUp,
+          // GH#6003: Nimmt der Anrufbildschirm die Beruehrung weg, wird nicht die halbe Nachricht gesendet.
+          onPointerCancel: () => {
+            if (!pauseRef.current) return void orbUp();
+            pressing.current = false;
+            tapRecording.current = true; // der naechste Tipp sendet
+          },
           onClick: (e) => {
             if (e.detail === 0) void orbTipp(); // Tastatur/Screenreader
           },

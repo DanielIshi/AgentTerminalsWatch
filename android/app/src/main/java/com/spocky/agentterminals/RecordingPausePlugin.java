@@ -41,6 +41,7 @@ public class RecordingPausePlugin extends Plugin {
     private AudioManager.OnAudioFocusChangeListener fokusListener;
     private AudioManager.AudioRecordingCallback aufnahmeListener;
     private int modusBeimStart;
+    private Runnable rueckholer;
 
     static boolean istPausiert() {
         return pausiert;
@@ -80,6 +81,8 @@ public class RecordingPausePlugin extends Plugin {
         policy.stop();
         pausiert = false;
         if (audio == null) return;
+        if (rueckholer != null) main.removeCallbacks(rueckholer);
+        rueckholer = null;
         if (aufnahmeListener != null) audio.unregisterAudioRecordingCallback(aufnahmeListener);
         aufnahmeListener = null;
         // Fokus zurueckgeben: die angehaltene Musik der anderen App laeuft weiter.
@@ -99,6 +102,7 @@ public class RecordingPausePlugin extends Plugin {
             public void onAudioFocusChange(int aenderung) {
                 if (fokusListener != this) return;
                 melde(policy.fokus(aenderung, RecordingPausePolicy.istAnruf(modusBeimStart, audio.getMode())));
+                if (aenderung == AudioManager.AUDIOFOCUS_LOSS) holeSpaeterZurueck();
             }
         };
         int antwort;
@@ -122,6 +126,38 @@ public class RecordingPausePlugin extends Plugin {
         if (antwort == AudioManager.AUDIOFOCUS_REQUEST_DELAYED) {
             melde(policy.fokus(RecordingPausePolicy.FOKUS_KURZ, RecordingPausePolicy.istAnruf(modusBeimStart, audio.getMode())));
         }
+    }
+
+    /**
+     * Nach AUDIOFOCUS_LOSS schickt Android nie ein GAIN. Sobald die andere App nichts mehr spielt, fordern wir den
+     * Fokus neu an, sonst bliebe die Aufnahme bis zum Tipp des Nutzers angehalten.
+     */
+    private void holeSpaeterZurueck() {
+        if (rueckholer != null) main.removeCallbacks(rueckholer);
+        rueckholer = new Runnable() {
+            // Beim Verlust selbst hat die andere App oft noch nicht begonnen: als "lief" zaehlen.
+            private boolean lief = true;
+
+            @Override
+            public void run() {
+                if (rueckholer != this) return;
+                boolean laeuft = audio.isMusicActive();
+                boolean fertig = RecordingPausePolicy.andereAppFertig(lief, laeuft, audio.getMode());
+                lief = laeuft;
+                int antwort = AudioManager.AUDIOFOCUS_REQUEST_FAILED;
+                if (fertig) {
+                    antwort = Build.VERSION.SDK_INT >= 26 ? audio.requestAudioFocus(fokusAnfrage)
+                            : audio.requestAudioFocus(fokusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT);
+                }
+                if (antwort == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+                    rueckholer = null;
+                    melde(policy.fokus(RecordingPausePolicy.FOKUS_GEWINN, false));
+                } else {
+                    main.postDelayed(this, 2000);
+                }
+            }
+        };
+        main.postDelayed(rueckholer, 2000);
     }
 
     private void beobachteAufnahmen() {
