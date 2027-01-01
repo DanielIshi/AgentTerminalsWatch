@@ -362,6 +362,28 @@ export function createSpracheClient(
     return r.json();
   }
 
+  /** clawd GH#5959: Aufruf mit Token, bei 401 einmal neu anmelden. Nicht ok = SpracheError mit der Meldung des Dienstes. */
+  async function angemeldet(pfad: string, init: RequestInit = {}): Promise<Response> {
+    const url = `${normalizeBaseUrl(getConfig().baseUrl)}${pfad}`;
+    const send = async () => {
+      const t = token ?? (await login());
+      return fetchFn(tag(url), { ...init, headers: { ...(init.headers as Record<string, string>), Authorization: `Bearer ${t}` } });
+    };
+    let r = await send();
+    if (r.status === 401) {
+      token = null;
+      r = await send();
+    }
+    if (!r.ok) throw new SpracheError(`${await detail(r)} (HTTP ${r.status})`, r.status);
+    return r;
+  }
+
+  const reviewListe = async <T>(): Promise<T> => (await angemeldet("/api/atw/reviews")).json() as Promise<T>;
+  const reviewMedium = async (karte: string): Promise<Blob> => (await angemeldet(`/api/atw/reviews/medium/${encodeURIComponent(karte)}`)).blob();
+  const reviewAntwort = async (leib: object): Promise<void> => {
+    await angemeldet("/api/atw/reviews/antwort", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(leib) });
+  };
+
   /** GH#5342: Agentenliste/Serverliste (nur Lesen) ueber SPRACHE, mit einmaliger Neuanmeldung bei 401. */
   async function atwLesen<T>(pfad: "agents" | "servers", query = ""): Promise<T> {
     const base = normalizeBaseUrl(getConfig().baseUrl);
@@ -379,5 +401,5 @@ export function createSpracheClient(
     return r.json() as Promise<T>;
   }
 
-  return { login, rundlauf, stt, agentText, tts, sprachStream, verlauf, dauerFeed, dauerBilder, postEvents, postBlackbox, atwLesen };
+  return { login, rundlauf, stt, agentText, tts, sprachStream, verlauf, dauerFeed, dauerBilder, postEvents, postBlackbox, atwLesen, reviewListe, reviewMedium, reviewAntwort };
 }

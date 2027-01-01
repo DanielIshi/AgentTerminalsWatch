@@ -85,6 +85,8 @@ export interface VoiceScreenProps {
   onTile?: (t: Tile) => void;
   /** true, solange der Vorleser spricht: Freihand hoert dann nicht zu (kein Eigenecho) und setzt danach von selbst fort. */
   suspendListening?: boolean;
+  /** true (Review-Modus, clawd GH#5959): Mikrofon vollstaendig freigeben, nichts abspielen. */
+  mikroGesperrt?: boolean;
   /** Der Vorleser spricht (CEO-Nachricht aus dem Verlauf): Zustand SPRICHT, Pegel = Wiedergabepegel. */
   externalSpeaking?: boolean;
   externalLevel?: number;
@@ -101,7 +103,7 @@ export interface VoiceScreenProps {
   playingText?: string;
 }
 
-function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, suspendListening = false, externalSpeaking = false, externalLevel = 0, onStopSpeaking, agentReplies = [], userMessages = [], chatHistory = [] }: VoiceScreenProps) {
+function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, suspendListening = false, mikroGesperrt = false, externalSpeaking = false, externalLevel = 0, onStopSpeaking, agentReplies = [], userMessages = [], chatHistory = [] }: VoiceScreenProps) {
   const [settings, setSettings] = useState<VoiceSettings>(EMPTY);
   const [loaded, setLoaded] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -127,7 +129,20 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
 
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
-  const micSession = useRef(new MicSession(openMic)).current;
+  const gesperrtRef = useRef(mikroGesperrt);
+  gesperrtRef.current = mikroGesperrt;
+  /** openMic, das waehrend der Sperre nichts offen laesst, auch wenn die Sperre beim Oeffnen kam. */
+  const oeffneMic = useRef(async (): Promise<Mic> => {
+    const gesperrt = () => new Error("Mikrofon ruht: Review offen");
+    if (gesperrtRef.current) throw gesperrt();
+    const m = await openMic();
+    if (!gesperrtRef.current) return m;
+    m.cancel();
+    throw gesperrt();
+  }).current;
+  /** Einziger Weg zur Sprachausgabe: waehrend der Sperre bleibt sie stumm (Audiofokus). */
+  const abspielen = useRef((...a: Parameters<typeof playAudioB64>) => (gesperrtRef.current ? Promise.resolve() : playAudioB64(...a))).current;
+  const micSession = useRef(new MicSession(oeffneMic)).current;
   const wasFreihand = useRef(false);
   const suspendedFreihand = useRef(false);
   const autoStarted = useRef(false);
@@ -496,7 +511,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   const spielen = useCallback(async (b64: string, mime: string): Promise<void> => {
     if (!b64) return;
     try {
-      await playAudioB64(b64, mime, { ref: audioRef, onDiag: (d) => setAudioLine(describeAudio(d)), onLevel: setOutLevel });
+      await abspielen(b64, mime, { ref: audioRef, onDiag: (d) => setAudioLine(describeAudio(d)), onLevel: setOutLevel });
     } catch (e) {
       setError(String((e as Error)?.message ?? e));
     }
@@ -684,7 +699,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
       };
       // Satzweises Audio: Satz 1 sofort, die weiteren lueckenlos hinterher; Tipp (stopPlayback) verwirft den Rest.
       const queue = new AudioQueue(
-        (c) => { gesprochenRef.current = merkeGesprochen(gesprochenRef.current, c.text); return playAudioB64(c.audio_b64, c.audio_mime, { ref: audioRef, onDiag: (d) => setAudioLine(describeAudio(d)), onLevel: setOutLevel }); },
+        (c) => { gesprochenRef.current = merkeGesprochen(gesprochenRef.current, c.text); return abspielen(c.audio_b64, c.audio_mime, { ref: audioRef, onDiag: (d) => setAudioLine(describeAudio(d)), onLevel: setOutLevel }); },
         {
           onStart: () => {
             if (!gueltig()) return;
@@ -1281,7 +1296,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   // "hoert nicht zu" gilt nur nach ausdruecklichem Tipp (diese Sitzung) oder wenn es in den
   // Einstellungen dauerhaft abgeschaltet ist. Nur in der App (im Browser braucht das Mikrofon eine Geste).
   useEffect(() => {
-    if (autoStarted.current || !loaded || showSettings) return;
+    if (autoStarted.current || !loaded || showSettings || mikroGesperrt) return;
     if (settings.micMode !== "freihand" || settings.micAus) return; // nur im Modus Freihand hoert die App von selbst zu
     if (!settings.autoListen || !settings.user || !settings.password) return;
     if (!Capacitor.isNativePlatform()) return;
@@ -1291,7 +1306,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     unlockAudio(); // Anforderung #9: Capacitor erlaubt Autoplay (setMediaPlaybackRequiresUserGesture=false)
     void startFreihandRunde();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded, showSettings, settings.autoListen, settings.user, settings.password]);
+  }, [loaded, showSettings, mikroGesperrt, settings.autoListen, settings.user, settings.password]);
 
   // Vorleser spricht: Freihand-Zuhoeren aussetzen (Mikrofon frei, kein Echo), danach OHNE Tipp wieder zuhoeren.
   useEffect(() => {
@@ -1342,9 +1357,27 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     // Laeuft noch eine Anfrage, startet senden() die naechste Runde selbst.
     if (phaseRef.current === "idle") void startFreihandRunde();
   };
+  // Zwei Gruende zu ruhen (Hintergrund, Review-Modus); erst wenn beide weg sind, geht es weiter.
+  const imHintergrund = useRef(false);
+  const ruht = useRef(false);
+  const ruheAbgleichen = useCallback(() => {
+    const soll = imHintergrund.current || gesperrtRef.current;
+    if (soll === ruht.current) return;
+    ruht.current = soll;
+    lifecycle.current[soll ? "pause" : "resume"]();
+  }, []);
+  useEffect(() => ruheAbgleichen(), [mikroGesperrt, ruheAbgleichen]);
   useEffect(
-    () => watchAppActivity({ onPause: () => lifecycle.current.pause(), onResume: () => lifecycle.current.resume() }, document, CapApp),
-    [],
+    () =>
+      watchAppActivity(
+        {
+          onPause: () => { imHintergrund.current = true; ruheAbgleichen(); },
+          onResume: () => { imHintergrund.current = false; ruheAbgleichen(); },
+        },
+        document,
+        CapApp,
+      ),
+    [ruheAbgleichen],
   );
 
   const setMode = (mode: VoiceMode) => {
@@ -1503,7 +1536,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     };
     void (async () => {
       try {
-        const m = await openMic();
+        const m = await oeffneMic();
         if (vorbei) return m.close();
         mic = m;
         // Das Oeffnen kann Android in den Kommunikationsmodus (leiser Kanal) schalten: Medienkanal wiederherstellen.
@@ -1537,7 +1570,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     if (!rem?.length) return;
     const my = ++turnRef.current;
     const q = new AudioQueue(
-      (c) => { gesprochenRef.current = merkeGesprochen(gesprochenRef.current, c.text); return playAudioB64(c.audio_b64, c.audio_mime, { ref: audioRef, onDiag: (d) => setAudioLine(describeAudio(d)), onLevel: setOutLevel }); },
+      (c) => { gesprochenRef.current = merkeGesprochen(gesprochenRef.current, c.text); return abspielen(c.audio_b64, c.audio_mime, { ref: audioRef, onDiag: (d) => setAudioLine(describeAudio(d)), onLevel: setOutLevel }); },
       { onStart: () => { if (turnRef.current !== my) return; phaseRef.current = "playing"; setPhase("playing"); } },
     );
     queueRef.current = q;
@@ -1582,7 +1615,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
           if (phaseRef.current !== "idle") break; // Zustand hat sich zwischenzeitlich geaendert
           const chunk: AudioChunk = { index: 0, text: e.text, audio_b64: e.audio_b64, audio_mime: e.audio_mime, letzte: true };
           const q = new AudioQueue(
-            (c) => { gesprochenRef.current = merkeGesprochen(gesprochenRef.current, c.text); return playAudioB64(c.audio_b64, c.audio_mime, { ref: audioRef, onDiag: (d) => setAudioLine(describeAudio(d)), onLevel: setOutLevel }); },
+            (c) => { gesprochenRef.current = merkeGesprochen(gesprochenRef.current, c.text); return abspielen(c.audio_b64, c.audio_mime, { ref: audioRef, onDiag: (d) => setAudioLine(describeAudio(d)), onLevel: setOutLevel }); },
           );
           queueRef.current = q;
           setPhase("playing");

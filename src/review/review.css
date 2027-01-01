@@ -1,0 +1,55 @@
+/* Review-Vorschau und Review-Modus (clawd GH#5959). */
+
+/* Blass ueber Startbildschirm und Agentenliste; nimmt nie einen Tipp an. */
+.rv-hg { position: absolute; inset: 0; z-index: 6; pointer-events: none; overflow: hidden; opacity: .10; animation: rv-ein .4s ease-out; }
+.rv-hg img, .rv-hg video { width: 100%; height: 100%; object-fit: contain; }
+.rv-hg .rv-leer { display: none; }
+@keyframes rv-ein { from { opacity: 0; } }
+
+.rv-leiste { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 6px 10px 16px; font-family: system-ui, sans-serif; }
+.rv-streifen { display: flex; align-items: center; gap: 12px; width: 100%; padding: 6px 10px; text-align: left; color: #e8f4ff;
+  background: rgba(10, 30, 52, .95); border: 1px solid rgba(79, 216, 255, .5); border-radius: 14px; cursor: pointer; }
+.rv-bild { flex: none; width: 56px; height: 56px; border-radius: 10px; overflow: hidden; background: #050b14; display: grid; place-items: center; animation: rv-ein .4s ease-out; }
+.rv-bild img, .rv-bild video { width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.rv-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.rv-info b { font-size: 15px; }
+.rv-info small { color: #94a8bd; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rv-test { flex: none; background: #f0b45c; color: #08121f; font: 700 11px/1 system-ui, sans-serif; border-radius: 6px; padding: 4px 6px; }
+.rv-fehler { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; font-size: 13px;
+  border: 1px solid #e5637a; border-radius: 12px; color: #ffd5dc; background: #2a1018; overflow-wrap: anywhere; }
+.rv-fehler button { flex: none; min-height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid #e5637a; background: transparent; color: inherit; }
+
+.root[data-compact] .rv-leiste { padding: 2px 6px 14px; }
+.root[data-compact] .rv-bild { width: 34px; height: 34px; }
+.root[data-compact] .rv-info small { display: none; }
+
+.rm { position: fixed; inset: 0; z-index: 9500; display: flex; flex-direction: column; gap: 8px; background: #0f1720; color: #eaf1f8;
+  padding: calc(8px + env(safe-area-inset-top, 0px)) 12px calc(12px + env(safe-area-inset-bottom, 0px)); font: 15px/1.45 system-ui, sans-serif; }
+.rm button { font: inherit; font-weight: 600; color: #eaf1f8; background: #172331; border: 1px solid #2b3b4f; border-radius: 12px; min-height: 44px; padding: 0 14px; cursor: pointer; }
+.rm button:disabled { opacity: .45; }
+.rm-kopf { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #94a8bd; font-size: 13px; }
+.rm-titel { display: flex; flex-direction: column; }
+.rm-titel span { color: #94a8bd; font-size: 13px; }
+.rm-medium { flex: 1 1 0; min-height: 100px; display: flex; align-items: center; justify-content: center; }
+.rm-medium img, .rm-medium video { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 10px; }
+.rm-text { flex: 0 1 auto; max-height: 32%; overflow: auto; font-size: 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rm-fehler { color: #ffd5dc; font-size: 13px; margin: 0; }
+.rm-knoepfe { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 10px; }
+.rm .rm-knoepfe button { min-height: 56px; }
+.rm .rm-nein { border-color: #e5637a; color: #e5637a; }
+.rm .rm-ja { background: #3fbfae; border-color: #3fbfae; color: #08121f; }
+.rm-grund { display: flex; flex-direction: column; gap: 8px; }
+.rm-grund textarea { font: inherit; color: inherit; background: #172331; border: 1px solid #2b3b4f; border-radius: 12px; padding: 8px 10px; resize: none; }
+.rm-ende { flex: 1; display: grid; place-items: center; font-size: 18px; text-align: center; }
+
+.rv-zahl { position: absolute; top: 2px; left: calc(50% + 6px); min-width: 17px; padding: 1px 4px; border-radius: 9px; background: #f0b45c; color: #08121f; font: 700 11px/15px system-ui, sans-serif; }
+.nav .nav-i { position: relative; }
+.rv-rueck { display: flex; flex-direction: column; gap: 6px; max-height: 118px; overflow: auto; font: 13px/1.3 system-ui, sans-serif; color: #eaf1f8; flex: none; }
+.rv-rueck > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 4px 2px 10px; border: 1px solid #3fbfae; border-radius: 12px; background: #0d2226; }
+.rv-rueck button, .rm .rv-rueck button { flex: none; min-height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid #3fbfae; background: transparent; color: inherit; }
+.rm .rm-auto[aria-pressed="true"] { background: #6ea8fe; border-color: #6ea8fe; color: #08121f; }
+.rm-test { align-self: center; }
+.rm .rm-ton { align-self: center; min-height: 36px; }
+.rm-nur { text-align: center; color: #f0b45c; font-weight: 700; font-size: 14px; }
+.rm-countdown { display: flex; flex-direction: column; gap: 4px; text-align: center; color: #6ea8fe; font-weight: 700; }
+.rm-countdown i { display: block; height: 8px; border-radius: 4px; background: #6ea8fe; align-self: flex-start; }

@@ -20,6 +20,10 @@ import { dienstVerfuegbar, ReadAloud, readHintergrund, writeHintergrund } from "
 import { describeAudio, playAudioB64 } from "./voice/playback";
 import "./voice/voice.css";
 import { FUER_DANIEL_URL, istDanielsFassung, leseAppId } from "./variante";
+import ReviewModus from "./review/ReviewModus";
+import ReviewVorschau from "./review/ReviewVorschau";
+import { useReviews } from "./review/useReviews";
+import "./review/review.css";
 import "./Root.css";
 
 type View = { id: "home" } | { id: "agents" } | { id: "gespraech" } | { id: "info" } | { id: "url"; title: string; urls: string[]; zurueck?: "agents" };
@@ -38,6 +42,7 @@ function readVorlesen(): boolean {
 const NAV: { id: string; label: string; glyph: string }[] = [
   { id: "home", label: "Start", glyph: "⌂" },
   { id: "agents", label: "Agenten", glyph: "◉" },
+  { id: "reviews", label: "Reviews", glyph: "☑" },
   { id: "gespraech", label: "Chat", glyph: "❝" },
   { id: "settings", label: "Einstellungen", glyph: "⚙" },
   { id: "info", label: "Info", glyph: "ⓘ" },
@@ -74,8 +79,14 @@ export default function Root() {
   const voiceRef = useRef(voice);
   voiceRef.current = voice;
   const readingRef = useRef(false);
+  // clawd GH#5959: offene Reviews. Solange der Review-Modus offen ist, ruhen Mikrofon, Vorlesen und Live-Update.
+  const reviews = useReviews();
+  const [reviewStart, setReviewStart] = useState<string | null>(null);
+  const reviewRef = useRef(false);
+  const [autoReview, setAutoReview] = useState(false); // nie gespeichert: beim Start AUS
+  reviewRef.current = reviewStart !== null;
   const ota = useOta(
-    useCallback(() => readingRef.current || ["recording", "sending", "playing"].includes(voiceRef.current.phase), []),
+    useCallback(() => reviewRef.current || readingRef.current || ["recording", "sending", "playing"].includes(voiceRef.current.phase), []),
     useCallback((mode: string, event: string, details?: object) => {
       const ev = { ts: Date.now() / 1000, mode, event, ...(details ?? {}) };
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -105,7 +116,7 @@ export default function Root() {
       },
       play: (a) => playAudioB64(a.audio_b64, a.audio_mime, { ref: ttsAudio, onDiag: (d) => setAudioInfo(describeAudio(d)), onLevel: setTtsLevel }),
       // Nicht vorlesen, solange Daniel spricht/aufnimmt oder eine eigene Antwort laeuft; danach nachholen.
-      isBusy: () => ["recording", "sending", "playing"].includes(voiceRef.current.phase),
+      isBusy: () => reviewRef.current || ["recording", "sending", "playing"].includes(voiceRef.current.phase),
       enabled: () => vorlesenRef.current,
       onSpeaking: (v) => { readingRef.current = v; setReadingAloud(v); },
       onCurrent: (t) => setPlayingText(t ?? ""),
@@ -139,6 +150,15 @@ export default function Root() {
     });
     return () => void h.then((x) => x.remove());
   }, [stopReading]);
+  // Beim Oeffnen verstummt das Vorlesen; was dazwischen eintrifft, wird nach dem Schliessen nachgeholt.
+  const oeffneReview = useCallback((id: string) => {
+    reviewRef.current = true;
+    stopReading();
+    setReviewStart(id);
+  }, [stopReading]);
+  useEffect(() => {
+    if (reviewStart === null) void vorleser.drain();
+  }, [reviewStart, vorleser]);
   const [playingText, setPlayingText] = useState("");
   // Knopf an einer Nachricht: genau diese vorlesen; laeuft sie schon, stoppt derselbe Knopf.
   const playText = useCallback(
@@ -250,7 +270,9 @@ export default function Root() {
 
   const navigate = (id: string) => {
     setNavOpen(false);
-    if (id === "fuer-daniel") {
+    if (id === "reviews") {
+      oeffneReview("");
+    } else if (id === "fuer-daniel") {
       window.open(FUER_DANIEL_URL, "_blank", "noopener");
     } else if (id === "vorlesen") {
       setVorlesen((v) => !v);
@@ -289,7 +311,7 @@ export default function Root() {
     <div className="root" data-compact={compact || undefined}>
       {toast && <div className="toast" role="status">{toast}</div>}
       <main className="root-main">
-        <VoiceScreen hidden={!home} settingsSignal={settingsSignal} onState={onState} onTile={openTile} suspendListening={readingAloud} externalSpeaking={readingAloud} externalLevel={ttsLevel} onStopSpeaking={stopReading} onPlay={playText} playingText={playingText} agentReplies={agentReplies} userMessages={userMessages} chatHistory={chatHistory} />
+        <VoiceScreen hidden={!home} mikroGesperrt={reviewStart !== null} settingsSignal={settingsSignal} onState={onState} onTile={openTile} suspendListening={readingAloud} externalSpeaking={readingAloud} externalLevel={ttsLevel} onStopSpeaking={stopReading} onPlay={playText} playingText={playingText} agentReplies={agentReplies} userMessages={userMessages} chatHistory={chatHistory} />
         {!home && (
           <section className="ov" aria-label={view.id === "url" ? view.title : view.id}>
             {view.id === "agents" && <div className="ov-body ov-dark"><App onOeffnen={openCockpit} /></div>}
@@ -300,6 +322,9 @@ export default function Root() {
           </section>
         )}
       </main>
+
+      {(home || view.id === "agents") && <ReviewVorschau reviews={reviews} onOeffnen={oeffneReview} />}
+      {reviewStart !== null && <ReviewModus reviews={reviews} startId={reviewStart} auto={autoReview} onAuto={setAutoReview} onSchliessen={() => setReviewStart(null)} />}
 
       {compact && (
         <div
@@ -320,11 +345,12 @@ export default function Root() {
             className="nav-i"
             aria-current={current === n.id}
             aria-pressed={n.id === "vorlesen" ? vorlesen : undefined}
-            aria-label={n.id === "vorlesen" ? (vorlesen ? "Vorlesen an, ausschalten" : "Vorlesen aus, einschalten") : undefined}
+            aria-label={n.id === "vorlesen" ? (vorlesen ? "Vorlesen an, ausschalten" : "Vorlesen aus, einschalten") : n.id === "reviews" && reviews.offen.length ? `Reviews, ${reviews.offen.length} offen` : undefined}
             onClick={() => navigate(n.id)}
           >
             <span className="nav-g" aria-hidden="true">{n.id === "vorlesen" ? (vorlesenJetzt ? "🔊" : "🔇") : n.glyph}</span>
             <span className="nav-l">{n.id === "vorlesen" ? (vorlesenJetzt ? "Vorlesen an" : vorlesen ? "Vorlesen ruht" : "Vorlesen aus") : n.label}</span>
+            {n.id === "reviews" && reviews.offen.length > 0 && <span className="rv-zahl" aria-hidden="true">{reviews.offen.length}</span>}
           </button>
         ))}
         <span className="nav-build" title={APP_BUILT}>build {APP_COMMIT}</span>
