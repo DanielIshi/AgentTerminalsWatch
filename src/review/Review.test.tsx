@@ -47,7 +47,7 @@ async function netz(url: string, init?: RequestInit) {
     if (server.antwortStatus !== 200) return json(server.antwortStatus, { detail: "gestoppt" });
     const neu = leib.aktion === "zurueck" ? { status: "offen", durch_zeit: false, rueckholbar: false }
       : { status: leib.aktion, durch_zeit: !!leib.durch_zeit, rueckholbar: leib.aktion === "ja" };
-    if (leib.aktion !== "spaeter") server.karten = server.karten.map((k) => (k.id === leib.karte ? { ...k, ...neu } : k));
+    if (["ja", "nein", "zurueck"].includes(leib.aktion)) server.karten = server.karten.map((k) => (k.id === leib.karte ? { ...k, ...neu } : k));
     return json(200, { ok: true });
   }
   throw new TypeError(`nicht nachgestellt: ${pfad}`);
@@ -173,7 +173,7 @@ describe("Review-Modus", () => {
     await tippe("Ja");
     await waitFor(() => expect(modus().textContent).toContain("1 noch offen"));
     expect(server.posts.map((p) => [p.karte, p.aktion, p.grund])).toEqual([
-      ["k1", "nein", "zu dunkel"], ["k2", "spaeter", ""], ["k3", "ja", ""],
+      ["k1", "angehalten", ""], ["k1", "nein", "zu dunkel"], ["k2", "spaeter", ""], ["k3", "ja", ""],
     ]);
     fireEvent.click(within(modus()).getByRole("button", { name: "Schließen" }));
     expect(screen.queryByRole("dialog", { name: "Review" })).toBeNull();

@@ -21,6 +21,7 @@ import { describeAudio, playAudioB64 } from "./voice/playback";
 import "./voice/voice.css";
 import { FUER_DANIEL_URL, istDanielsFassung, leseAppId } from "./variante";
 import ReviewModus from "./review/ReviewModus";
+import { useAutoReview } from "./review/useAutoReview";
 import ReviewVorschau from "./review/ReviewVorschau";
 import { useReviews } from "./review/useReviews";
 import "./review/review.css";
@@ -83,7 +84,7 @@ export default function Root() {
   const reviews = useReviews();
   const [reviewStart, setReviewStart] = useState<string | null>(null);
   const reviewRef = useRef(false);
-  const [autoReview, setAutoReview] = useState(false); // nie gespeichert: beim Start AUS
+  const autoReview = useAutoReview();
   reviewRef.current = reviewStart !== null;
   const ota = useOta(
     useCallback(() => reviewRef.current || readingRef.current || ["recording", "sending", "playing"].includes(voiceRef.current.phase), []),
@@ -324,7 +325,7 @@ export default function Root() {
       </main>
 
       {(home || view.id === "agents") && <ReviewVorschau reviews={reviews} onOeffnen={oeffneReview} />}
-      {reviewStart !== null && <ReviewModus reviews={reviews} startId={reviewStart} auto={autoReview} onAuto={setAutoReview} onSchliessen={() => setReviewStart(null)} />}
+      {reviewStart !== null && <ReviewModus reviews={reviews} startId={reviewStart} auto={autoReview} onSchliessen={() => setReviewStart(null)} />}
 
       {compact && (
         <div

@@ -13,7 +13,7 @@ const SCHRITT_MS = 100;
 const LUECKE_MS = 1_000;
 
 /** Sichtbar (visibilitychange), aktiv (Android appStateChange) und mit Fokus. */
-export function useImVordergrund(): boolean {
+export function useVordergrund(): { sichtbar: boolean; vorne: boolean } {
   const [sichtbar, setSichtbar] = useState(() => document.visibilityState !== "hidden");
   const [fokus, setFokus] = useState(true);
   useEffect(() => {
@@ -28,7 +28,7 @@ export function useImVordergrund(): boolean {
       window.removeEventListener("focus", da);
     };
   }, []);
-  return sichtbar && fokus;
+  return { sichtbar, vorne: sichtbar && fokus };
 }
 
 /** Restzeit in ms; abgelaufen() kommt genau einmal je Durchlauf, und nur wenn laeuft. */

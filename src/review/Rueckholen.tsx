@@ -2,11 +2,12 @@
 import React, { useState } from "react";
 import type { Reviews } from "./useReviews";
 
-export default function Rueckholen({ reviews }: { reviews: Reviews }) {
+export default function Rueckholen({ reviews, onTipp }: { reviews: Reviews; onTipp?: () => void }) {
   const [fehler, setFehler] = useState("");
   if (!reviews.zurueckholbar.length) return null;
   const zurueck = (id: string) => {
     setFehler("");
+    onTipp?.();
     reviews.antworten(id, "zurueck").catch((e) => setFehler(`Nicht zurückgeholt: ${(e as Error)?.message ?? e}`));
   };
   return (

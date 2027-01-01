@@ -24,18 +24,27 @@ export interface ReviewKarte {
   einstufung?: string;
   durch_zeit?: boolean;
   rueckholbar?: boolean;
+  /** Ab 2: neu vorgelegter Entwurf derselben Karte, dann mit vorher. */
+  fassung?: number;
+  vorher?: { text: string; grund: string; medium: "bild" | "video" };
 }
 interface ReviewListe {
   test: boolean;
   gestoppt: boolean;
   karten: ReviewKarte[];
 }
-export type Aktion = "ja" | "nein" | "spaeter" | "zurueck";
+export type Aktion = "ja" | "nein" | "spaeter" | "zurueck" | "angehalten" | "kommentar";
+export interface Lage {
+  status: ReviewKarte["status"];
+  gehalten: boolean;
+}
 export type Medium = { url: string } | { fehler: string };
 
 export interface Reviews {
   offen: ReviewKarte[];
   medien: Record<string, Medium>;
+  /** Material der vorigen Fassung, nur bei neu vorgelegten Karten. */
+  vorher: Record<string, Medium>;
   test: boolean;
   gestoppt: boolean;
   /** Leer, solange der letzte Abruf gelang. */
@@ -45,12 +54,26 @@ export interface Reviews {
   zurueckholbar: ReviewKarte[];
   /** Karten, bei denen Nein/Kommentar oder Zurueckholen den Countdown angehalten hat. */
   gehalten: ReadonlySet<string>;
+  /** Angetipptes Nein oder Kommentar: ueberlebt den App-Neustart und geht an den Server. */
   halten(karte: string): void;
+  /** Der Server weiss es schon; nur auf diesem Geraet merken. */
+  merkeGehalten(karte: string): void;
+  vordergrund(karte: string | null): Promise<Lage>;
   /** Wirft, wenn die Antwort nicht eingetragen wurde. */
   antworten(karte: string, aktion: Aktion, extra?: { grund?: string; medium_geladen?: boolean; durch_zeit?: boolean }): Promise<void>;
 }
 
 const meldung = (e: unknown) => String((e as Error)?.message ?? e);
+const GEHALTEN = "atw.review.gehalten";
+const schluessel = (k: ReviewKarte) => `${k.id}:${k.fassung ?? 1}`;
+
+function gespeicherteGehaltene(): Set<string> {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(GEHALTEN) ?? "[]") as string[]);
+  } catch {
+    return new Set(); // unlesbar: der Server kennt die angehaltenen Karten auch
+  }
+}
 
 export function useReviews(): Reviews {
   const cfg = useRef<SpracheConfig>({ baseUrl: "", user: "", password: "" });
@@ -61,24 +84,50 @@ export function useReviews(): Reviews {
   const urls = useRef(new Map<string, string>());
   const holt = useRef(new Set<string>());
   const lauf = useRef(0);
-  const [gehalten, setGehalten] = useState<ReadonlySet<string>>(() => new Set());
-  const halten = useCallback((id: string) => setGehalten((s) => (s.has(id) ? s : new Set([...s, id]))), []);
+  const gehaltenRef = useRef(gespeicherteGehaltene());
+  const [gehalten, setGehalten] = useState<ReadonlySet<string>>(() => new Set(gehaltenRef.current));
+  /** true, wenn sich etwas geaendert hat. Sofort gespeichert, nicht erst beim naechsten Rendern. */
+  const setzeGehalten = useCallback((id: string, an: boolean) => {
+    if (gehaltenRef.current.has(id) === an) return false;
+    if (an) gehaltenRef.current.add(id);
+    else gehaltenRef.current.delete(id);
+    localStorage.setItem(GEHALTEN, JSON.stringify([...gehaltenRef.current]));
+    setGehalten(new Set(gehaltenRef.current));
+    return true;
+  }, []);
+  const merkeGehalten = useCallback((id: string) => void setzeGehalten(id, true), [setzeGehalten]);
+  const halten = useCallback(
+    (id: string) => {
+      if (!setzeGehalten(id, true)) return;
+      // Bestmoeglich: gemerkt ist es schon hier, der Server setzt es zusaetzlich durch.
+      void client.reviewAntwort({ karte: id, aktion: "angehalten", medium_geladen: false, grund: "", durch_zeit: false }).catch(() => undefined);
+    },
+    [client, setzeGehalten],
+  );
+  const vordergrund = useCallback((karte: string | null) => client.reviewVordergrund<Lage>(karte), [client]);
 
-  const ladeMedium = useCallback(
-    async (id: string) => {
-      if (urls.current.has(id) || holt.current.has(id)) return;
-      holt.current.add(id);
+  const holeMedium = useCallback(
+    async (key: string, id: string, vorher: boolean) => {
+      if (urls.current.has(key) || holt.current.has(key)) return;
+      holt.current.add(key);
       try {
-        const url = URL.createObjectURL(await client.reviewMedium(id));
-        urls.current.set(id, url);
-        setMedien((m) => ({ ...m, [id]: { url } }));
+        const url = URL.createObjectURL(await client.reviewMedium(id, vorher));
+        urls.current.set(key, url);
+        setMedien((m) => ({ ...m, [key]: { url } }));
       } catch (e) {
-        setMedien((m) => ({ ...m, [id]: { fehler: meldung(e) } }));
+        setMedien((m) => ({ ...m, [key]: { fehler: meldung(e) } }));
       } finally {
-        holt.current.delete(id);
+        holt.current.delete(key);
       }
     },
     [client],
+  );
+  const ladeMedium = useCallback(
+    (k: ReviewKarte) => {
+      void holeMedium(schluessel(k), k.id, false);
+      if (k.vorher) void holeMedium(`${schluessel(k)}:vorher`, k.id, true);
+    },
+    [holeMedium],
   );
 
   const neuLaden = useCallback(async () => {
@@ -92,7 +141,7 @@ export function useReviews(): Reviews {
       if (!Array.isArray(neu?.karten)) throw new Error("Antwort ohne Kartenliste");
       setListe(neu);
       setFehler("");
-      neu.karten.filter((k) => k.status === "offen").forEach((k) => void ladeMedium(k.id));
+      neu.karten.filter((k) => k.status === "offen").forEach(ladeMedium);
     } catch (e) {
       if (meiner === lauf.current) setFehler(meldung(e));
     }
@@ -117,23 +166,30 @@ export function useReviews(): Reviews {
   const antworten = useCallback<Reviews["antworten"]>(
     async (karte, aktion, extra = {}) => {
       const durch_zeit = extra.durch_zeit === true;
-      await client.reviewAntwort({ karte, aktion, medium_geladen: extra.medium_geladen === true, grund: extra.grund ?? "", durch_zeit });
-      if (aktion === "spaeter") return;
+      try {
+        await client.reviewAntwort({ karte, aktion, medium_geladen: extra.medium_geladen === true, grund: extra.grund ?? "", durch_zeit });
+      } catch (e) {
+        void neuLaden(); // vielleicht ist die Karte inzwischen anders entschieden
+        throw e;
+      }
+      if (aktion !== "ja" && aktion !== "nein" && aktion !== "zurueck") return;
       lauf.current++; // ein laufender Abruf kennt die Antwort noch nicht
       const neu: Partial<ReviewKarte> =
         aktion === "zurueck" ? { status: "offen", durch_zeit: false, rueckholbar: false } : { status: aktion, durch_zeit, rueckholbar: aktion === "ja" };
       setListe((l) => ({ ...l, karten: l.karten.map((k) => (k.id === karte ? { ...k, ...neu } : k)) }));
-      if (aktion === "zurueck") {
-        halten(karte);
-        void ladeMedium(karte);
-      }
+      setzeGehalten(karte, aktion === "zurueck"); // entschieden ist entschieden, zurueckgeholt bleibt angehalten
+      if (aktion === "zurueck") void neuLaden();
     },
-    [client, halten, ladeMedium],
+    [client, neuLaden, setzeGehalten],
   );
+
+  const jeKarte = (anhang: string) =>
+    Object.fromEntries(liste.karten.flatMap((k) => (medien[schluessel(k) + anhang] ? [[k.id, medien[schluessel(k) + anhang]]] : [])));
 
   return {
     offen: liste.karten.filter((k) => k.status === "offen"),
-    medien,
+    medien: jeKarte(""),
+    vorher: jeKarte(":vorher"),
     test: liste.test,
     gestoppt: liste.gestoppt,
     fehler,
@@ -142,5 +198,7 @@ export function useReviews(): Reviews {
     zurueckholbar: liste.karten.filter((k) => k.status === "ja" && k.durch_zeit && k.rueckholbar),
     gehalten,
     halten,
+    merkeGehalten,
+    vordergrund,
   };
 }
