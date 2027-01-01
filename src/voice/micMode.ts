@@ -1,3 +1,4 @@
+import type { PauseGrund } from "./recordingPause";
 /**
  * Mikrofon-Modi (Daniel 04.12.2026): MANUELL, WACHWORT, FREIHAND, dazu "Mikro aus" in jedem Modus.
  * Reine Entscheidungslogik, getrennt vom Bildschirm, damit sie ohne Mikrofon testbar ist.
@@ -8,6 +9,7 @@ import type { WakeState } from "./wakeword/controller";
 export const MODE_LABEL: Record<MicMode, string> = { manuell: "Manuell", wachwort: "Wachwort", freihand: "Freihand" };
 
 export interface MicLage {
+  pause?: PauseGrund | null;
   mode: MicMode;
   micAus: boolean;
   wake: WakeState;
@@ -32,8 +34,16 @@ export function wachwortSoll(l: { mode: MicMode; micAus: boolean; loaded: boolea
   return false;
 }
 
+/** Anzeige, solange eine andere App den Ton braucht (GH#6003). */
+export const PAUSE_TEXT: Record<PauseGrund, string> = {
+  anruf: "Pausiert: Anruf",
+  aufnahme: "Pausiert: andere App nimmt auf",
+  ton: "Pausiert: andere App spielt Ton",
+};
+
 /** Die Zeile, die eindeutig sagt, ob gerade zugehoert wird. */
 export function zuhoerZeile(l: MicLage): string {
+  if (l.pause) return PAUSE_TEXT[l.pause];
   if (l.micAus) return "Mikro aus";
   if (l.lauschtBeimSprechen) return "Hört mit, sprich zum Unterbrechen";
   if (l.mode === "freihand") return l.freihandAktiv ? "Freihand aktiv" : "Freihand bereit, Orb antippen";

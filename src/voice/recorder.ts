@@ -13,6 +13,9 @@ export interface Mic {
   readonly closed: boolean;
   /** Startet eine Aufnahme. */
   start(): void;
+  /** Haelt die laufende Aufnahme an bzw. setzt sie fort; das Mikrofon bleibt offen (GH#6003). */
+  pause(): void;
+  resume(): void;
   /** Beendet die Aufnahme, GIBT DAS MIKROFON FREI und liefert die Audiodaten. */
   stop(): Promise<Blob>;
   /** Verwirft die Aufnahme ohne Ergebnis und GIBT DAS MIKROFON FREI. */
@@ -93,6 +96,12 @@ export async function openMic(): Promise<Mic> {
       rec = new MediaRecorder(stream, { ...(mimeType ? { mimeType } : {}), audioBitsPerSecond: 16000 });
       rec.ondataavailable = (e) => e.data.size > 0 && chunks.push(e.data);
       rec.start(250);
+    },
+    pause() {
+      if (rec?.state === "recording") rec.pause();
+    },
+    resume() {
+      if (rec?.state === "paused") rec.resume();
     },
     stop() {
       return new Promise<Blob>((resolve, reject) => {

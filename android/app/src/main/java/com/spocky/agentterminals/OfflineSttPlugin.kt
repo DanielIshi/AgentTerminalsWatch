@@ -165,12 +165,13 @@ class OfflineSttPlugin : Plugin() {
             ar.release()
             throw IllegalStateException("AudioRecord nicht initialisiert")
         }
+        RecordingPausePlugin.eigeneSitzung(ar.audioSessionId) // sonst gaelte sie als fremde Aufnahme
         ar.startRecording()
         try {
             val buf = ShortArray(bufSize / 2)
             while (recording.get()) {
                 val n = ar.read(buf, 0, buf.size)
-                if (n <= 0) continue
+                if (n <= 0 || RecordingPausePlugin.istPausiert()) continue // GH#6003: fremden Ton verwerfen
                 sink(FloatArray(n) { buf[it] / 32768f })
             }
         } finally {

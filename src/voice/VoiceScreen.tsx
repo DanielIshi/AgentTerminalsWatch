@@ -33,12 +33,13 @@ import { createRauschBremse } from "./rauschBremse";
 import { entscheideStoppwort } from "./stoppwort";
 import { istDazwischenreden, merkeGesprochen } from "./dazwischen";
 import { beimTippen } from "./tippen";
-import { blackboxSoll, wachwortSoll } from "./micMode";
+import { blackboxSoll, PAUSE_TEXT, wachwortSoll } from "./micMode";
 import { useBlackbox } from "./useBlackbox";
 import { MicModeBar } from "./MicModeBar";
 import { createBrowserWakeController } from "./wakeword/browser";
 import type { WakeController, WakeState } from "./wakeword/controller";
 import { starteServerTeiltext } from "./serverTeiltext";
+import { RecordingPause, type PauseGrund } from "./recordingPause";
 
 // Android-SpeechRecognizer neben MediaRecorder nimmt der Aufnahme das Mikrofon (Daniel 04.12.).
 export const GERAETE_ERKENNUNG_PARALLEL = false;
@@ -213,6 +214,14 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   const cancelRecordingRef = useRef<(() => void)>(() => {});
   /** Endwort-in-recording: Aufnahme sofort beenden und senden (wie VAD "stop"). */
   const forceStopRef = useRef(false);
+  /** GH#6003: Grund, solange eine andere App den Ton braucht. Alle Aufnahme-Takte stehen dann still. */
+  const [pauseGrund, setPauseGrund] = useState<PauseGrund | null>(null);
+  const pauseRef = useRef<PauseGrund | null>(null);
+  const pauseSeit = useRef(0);
+  /** App nicht sichtbar (auch fuer die Pause: im Hintergrund wird nicht fortgesetzt). */
+  const imHintergrund = useRef(false);
+  /** "resumed" kam, waehrend die App unsichtbar war. */
+  const fortsetzenOffen = useRef(false);
 
   const client = useMemo(
     () =>
@@ -260,6 +269,57 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase]);
 
+  const pausiere = (grund: PauseGrund) => {
+    fortsetzenOffen.current = false;
+    if (!pauseRef.current) {
+      pauseSeit.current = Date.now();
+      micSession.current?.pause?.();
+      if (autoResumeTimerRef.current) { clearTimeout(autoResumeTimerRef.current); autoResumeTimerRef.current = null; }
+      setLevel(0);
+    }
+    pauseRef.current = grund;
+    setPauseGrund(grund);
+    logEvent("aufnahme", "pausiert", { grund });
+  };
+  const setzeFort = () => {
+    if (!pauseRef.current) return;
+    if (imHintergrund.current) { fortsetzenOffen.current = true; return; }
+    // Die Pause zaehlt weder zur Obergrenze noch fuer den Phasen-Waechter.
+    holdStart.current += Date.now() - pauseSeit.current;
+    spracheTs.current = phaseTs.current = Date.now();
+    pauseRef.current = null;
+    setPauseGrund(null);
+    micSession.current?.resume?.();
+    logEvent("aufnahme", "fortgesetzt", {});
+  };
+
+  // GH#6003: nur waehrend einer Aufnahme auf andere Apps achten. Verlaesst die Phase "recording" (Nutzer stoppt,
+  // sendet, verwirft), wird die Pause vergessen: ein spaetes "resumed" setzt nichts mehr fort.
+  useEffect(() => {
+    if (phase !== "recording") return;
+    let vorbei = false;
+    const handles: { remove: () => void | Promise<void> }[] = [];
+    void (async () => {
+      try {
+        handles.push(await RecordingPause.addListener("paused", (d) => { if (!vorbei) pausiere(d.reason); }));
+        handles.push(await RecordingPause.addListener("resumed", () => { if (!vorbei) setzeFort(); }));
+        if (!vorbei) await RecordingPause.start();
+        else handles.forEach((h) => void h.remove());
+      } catch {
+        /* Browser oder aeltere APK: ohne natives Plugin pausiert nichts */
+      }
+    })();
+    return () => {
+      vorbei = true;
+      pauseRef.current = null;
+      fortsetzenOffen.current = false;
+      setPauseGrund(null);
+      handles.forEach((h) => void h.remove());
+      void Promise.resolve(RecordingPause.stop()).catch(() => undefined);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase]);
+
   /** Event-Flush alle 2 s. */
   useEffect(() => {
     const iv = setInterval(() => {
@@ -279,7 +339,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
       const seit = p === "recording" ? Math.max(phaseTs.current, spracheTs.current) : phaseTs.current;
       const stuck = Date.now() - seit;
       const limit =
-        p === "recording" ? 60_000 :
+        p === "recording" ? (pauseRef.current ? 0 : 60_000) :
         p === "sending"   ? sendeGrenzeMs(aufnahmeMs.current) :
         p === "playing"   ? 120_000 : 0;
       if (limit && stuck > limit) {
@@ -412,7 +472,12 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     }, OfflineStt);
     offlineRef.current = s;
     stopTimer();
-    timerRef.current = window.setTimeout(() => void holdUp(), MAX_AUFNAHME_MS);
+    const obergrenze = () => {
+      const rest = MAX_AUFNAHME_MS - (Date.now() - holdStart.current);
+      if (pauseRef.current || rest > 0) timerRef.current = window.setTimeout(obergrenze, pauseRef.current ? 1000 : rest);
+      else void holdUp();
+    };
+    timerRef.current = window.setTimeout(obergrenze, MAX_AUFNAHME_MS);
     offlineBegin.current = s.begin();
     const ok = await offlineBegin.current;
     if (!ok && offlineRef.current === s) {
@@ -576,6 +641,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
       cancelRecordingRef.current = () => { stopTimer(); mic.cancel(); void abortLive(); };
       forceStopRef.current = false; // Reset bei jeder neuen Aufnahmerunde
       timerRef.current = window.setInterval(async () => {
+        if (pauseRef.current) return; // GH#6003: Stille der Pause ist kein Satzende
         const lvl = mic.level();
         setLevel(lvl);
         watchLevel(lvl);
@@ -878,6 +944,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     stopTimer();
     const erkennung = createVad(NUR_ERKENNEN_VAD);
     timerRef.current = window.setInterval(() => {
+      if (pauseRef.current) return;
       const lvl = mic.level();
       setLevel(lvl);
       watchLevel(lvl);
@@ -935,6 +1002,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
         if (phaseRef.current !== "recording" || !tapRecording.current) {
           clearInterval(tapAutoVadIv.current!); tapAutoVadIv.current = null; return;
         }
+        if (pauseRef.current) return;
         // Stoppwort "Ende" / "over": letztes Wort des Live-Texts
         const lastWord = (liveTextRef.current.trim().toLowerCase().split(/\s+/).pop() ?? "");
         if (lastWord === "ende" || lastWord === "over") {
@@ -1239,6 +1307,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     client,
     useCallback(() => phaseRef.current, []),
     useCallback((text: string, bPhase: string) => {
+      if (pauseRef.current) return; // GH#6003: was die andere App sagt, ist kein Kommando
       // Reine Entscheidungslogik in stoppwort.ts (testbar ohne React).
       // Regel (Daniel 12.12.2026, PERMANENT):
       //   Daniels Aufnahme wird NIE verworfen.
@@ -1328,9 +1397,13 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
 
   // App geht in den Hintergrund (z.B. Wechsel zu Telegram): Mikrofon vollstaendig freigeben,
   // sonst blockiert die App es dort. Freihand wird beim Zurueckkehren nur fortgesetzt, wenn es an war.
+  const setzeFortRef = useRef(setzeFort);
+  setzeFortRef.current = setzeFort;
   const lifecycle = useRef({ pause: () => {}, resume: () => {} });
   lifecycle.current.pause = () => {
     setAppAktiv(false); // Wachwort-Strom stoppt (Effekt), Mikrofon frei fuer andere Apps
+    // GH#6003: Der Anrufbildschirm schiebt die App selbst in den Hintergrund. Die angehaltene Aufnahme bleibt.
+    if (pauseRef.current === "anruf" && imHintergrund.current && !gesperrtRef.current) return;
     tapRecording.current = false;
     suspendedFreihand.current = false;
     wasFreihand.current = freihandRef.current;
@@ -1350,6 +1423,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   };
   lifecycle.current.resume = () => {
     setAppAktiv(true);
+    if (fortsetzenOffen.current) { fortsetzenOffen.current = false; setzeFortRef.current(); }
     if (!wasFreihand.current) return;
     wasFreihand.current = false;
     freihandRef.current = true;
@@ -1358,7 +1432,6 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     if (phaseRef.current === "idle") void startFreihandRunde();
   };
   // Zwei Gruende zu ruhen (Hintergrund, Review-Modus); erst wenn beide weg sind, geht es weiter.
-  const imHintergrund = useRef(false);
   const ruht = useRef(false);
   const ruheAbgleichen = useCallback(() => {
     const soll = imHintergrund.current || gesperrtRef.current;
@@ -1728,7 +1801,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     denkt: "Tippen: abbrechen",  // Fallback; uiState erreicht denkt nicht mehr
     spricht: "Tippen: stoppen",
   }[uiState];
-  const micLage = { mode: settings.micMode, micAus: settings.micAus, wake: wakeState, freihandAktiv, phase, lauschtBeimSprechen };
+  const micLage = { pause: pauseGrund, mode: settings.micMode, micAus: settings.micAus, wake: wakeState, freihandAktiv, phase, lauschtBeimSprechen };
   const wachwortLauscht = settings.micMode === "wachwort" && !settings.micAus && wakeState === "lauscht";
   const listenLabel = settings.micAus ? "Mikro aus" : wachwortLauscht ? "hört auf Hey Jarvis" : undefined;
   // Orb per Tastatur/Screenreader: wie ein Tipp
@@ -1778,7 +1851,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
         listenOn={wachwortLauscht}
         micHint={uiState === "hoert" ? micHint : ""}
         liveHint={uiState === "hoert" ? liveHint : ""}
-        statusText={statusText}
+        statusText={pauseGrund ? PAUSE_TEXT[pauseGrund] : statusText}
         orbLabel={orbLabel}
         orbDisabled={false}
         orbHandlers={{
