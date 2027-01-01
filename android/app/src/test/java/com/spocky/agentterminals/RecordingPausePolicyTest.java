@@ -95,6 +95,17 @@ public class RecordingPausePolicyTest {
         assertFalse(RecordingPausePolicy.istAnruf(0, 0));
     }
 
+    // Dauerhafter Verlust: Android schickt kein GAIN, wir holen den Fokus selbst zurueck
+    @Test
+    public void fokusWirdErstNachZweimalStilleZurueckgeholt() {
+        assertTrue(RecordingPausePolicy.andereAppFertig(false, false, 0));
+        assertTrue(RecordingPausePolicy.andereAppFertig(false, false, 3)); // eigener WebView
+        assertFalse(RecordingPausePolicy.andereAppFertig(true, false, 0));
+        assertFalse(RecordingPausePolicy.andereAppFertig(false, true, 0));
+        assertFalse(RecordingPausePolicy.andereAppFertig(false, false, 1));
+        assertFalse(RecordingPausePolicy.andereAppFertig(false, false, 2));
+    }
+
     // Nutzer hat selbst gestoppt: kein Fortsetzen
     @Test
     public void nachStoppDurchDenNutzerWirdNichtFortgesetzt() {

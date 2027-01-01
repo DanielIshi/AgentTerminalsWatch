@@ -13,6 +13,7 @@ const h = vi.hoisted(() => ({
   events: [] as string[],
   pause: {} as Record<string, (d: any) => void>,
   pauseRufe: [] as string[],
+  blackbox: false,
   app: null as null | ((s: { isActive: boolean }) => void),
   lastOnState: null as ((s: string, f?: string) => void) | null,
 }));
@@ -74,6 +75,9 @@ vi.mock("./liveStt", async (orig) => {
   return { ...real, LiveStt: { available: async () => ({ available: false }), start: async () => undefined, stop: async () => undefined, cancel: async () => undefined, addListener: async () => ({ remove: () => undefined }) } };
 });
 
+vi.mock("./useBlackbox", () => ({
+  useBlackbox: (_c: unknown, _p: unknown, _t: unknown, aktiv: boolean) => void (h.blackbox = aktiv),
+}));
 vi.mock("./recordingPause", () => ({
   RecordingPause: {
     start: async () => void h.pauseRufe.push("start"),
@@ -190,5 +194,46 @@ describe("Aufnahme pausieren (GH#6003)", () => {
     await melde("paused", "ton");
     await act(async () => void h.app!({ isActive: false }));
     expect(mic.closed).toBe(true);
+  });
+
+  it("Blackbox ist ab der Pause bis zum Aufnahmeende aus (neue Sitzung gaelte als fremd)", async () => {
+    await mount("wachwort");
+    await tap();
+    await waitFor(() => expect(h.mics[0]?.start).toHaveBeenCalled());
+    await lauf(100);
+    expect(h.blackbox).toBe(true);
+    await melde("paused", "anruf");
+    expect(h.blackbox).toBe(false);
+    await act(async () => void h.app!({ isActive: false }));
+    await act(async () => void h.app!({ isActive: true }));
+    await melde("resumed", "anruf");
+    expect(h.blackbox).toBe(false);
+    spaeter(1000);
+    await tap();
+    await waitFor(() => expect(h.blackbox).toBe(true));
+  });
+
+  it("Anruf vorbei, App bleibt unsichtbar: nach 30 s ist das Mikrofon frei", async () => {
+    const mic = await nimmAuf();
+    await melde("paused", "anruf");
+    await act(async () => void h.app!({ isActive: false }));
+    await melde("resumed", "anruf");
+    await lauf(29_000);
+    expect(mic.closed).toBe(false);
+    await lauf(2_000);
+    expect(mic.closed).toBe(true);
+  });
+
+  it("abgebrochene Beruehrung (Anrufbildschirm) in der Pause sendet nichts", async () => {
+    await mount();
+    await act(async () => void fireEvent.pointerDown(orb(), { pointerId: 1 }));
+    await waitFor(() => expect(h.mics[0]?.start).toHaveBeenCalled());
+    await lauf(100);
+    await melde("paused", "anruf");
+    spaeter(2000);
+    await act(async () => void fireEvent.pointerCancel(orb(), { pointerId: 1 }));
+    expect(h.mics[0].stop).not.toHaveBeenCalled();
+    await tap();
+    await waitFor(() => expect(h.mics[0].stop).toHaveBeenCalled());
   });
 });

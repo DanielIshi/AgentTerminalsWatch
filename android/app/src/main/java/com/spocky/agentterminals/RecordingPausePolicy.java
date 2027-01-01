@@ -65,6 +65,10 @@ final class RecordingPausePolicy {
         return fokusWeg ? "ton" : "";
     }
 
+    static boolean andereAppFertig(boolean liefVorher, boolean laeuftJetzt, int modus) {
+        return false;
+    }
+
     /** Fremd ist jede Aufnahme-Sitzung, die beim Start noch nicht offen war (eigene: Aufnahme und Blackbox). */
     static boolean fremdeSitzung(int[] eigene, int[] aktuell) {
         for (int id : aktuell) {
