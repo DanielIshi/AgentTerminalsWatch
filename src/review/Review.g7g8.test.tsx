@@ -121,15 +121,15 @@ async function imModus({ auto = true } = {}) {
 }
 /** Die grosse Karte laeuft durch Zeit ab, die naechste ist geladen. */
 async function ablaufen() {
-  await warte(4100);
+  await warte(10_100);
   await warte(50);
   lade();
 }
 
 describe("G7: Nein oder Kommentar haelt an", () => {
-  it("Kommentar nach 3,9 s: kein Ja, Wortlaut geht an den Server, die Karte bleibt", async () => {
+  it("Kommentar nach 9,9 s: kein Ja, Wortlaut geht an den Server, die Karte bleibt", async () => {
     await imModus();
-    await warte(3900);
+    await warte(9900);
     await act(async () => void fireEvent.click(knopf("Anmerkung")));
     await warte(60_000);
     expect(knopf("Anmerkung senden").disabled).toBe(true);
@@ -321,7 +321,7 @@ describe("Befund 2: ein Tipp gehoert zur sichtbaren Karte", () => {
     let frei = () => {};
     server.haenger = new Promise<void>((r) => (frei = r));
     await imModus();
-    await warte(4100);
+    await warte(10_100);
     await tippeSofort("Nein");
     await act(async () => frei());
     await warte(100);
@@ -427,7 +427,7 @@ describe("Laeuft der Ton der Karte, steht der Countdown", () => {
     expect(jas()).toEqual([]);
     expect(countdown()).toBeNull();
     await act(async () => quellen[0].onended!());
-    await warte(4100);
+    await warte(10_100);
     expect(jas()).toHaveLength(1);
   });
 });
@@ -441,7 +441,7 @@ describe("Wird in der App gesprochen, steht der Countdown", () => {
     expect(jas()).toEqual([]);
     expect(countdown()).toBeNull();
     await melde("idle");
-    await warte(4200);
+    await warte(10_200);
     expect(jas()).toHaveLength(1);
   });
 });

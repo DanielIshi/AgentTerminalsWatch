@@ -1,13 +1,14 @@
 /**
  * Countdown fuer das Ja durch Zeit (Spec G5/G6): zaehlt nur, solange die Karte gross ist
- * UND die App vorne. Jede Unterbrechung setzt auf volle vier Sekunden zurueck; verschlafene
+ * UND die App vorne. Jede Unterbrechung setzt auf volle zehn Sekunden zurueck; verschlafene
  * Zeit (gesperrtes Handy, angehaltene Timer) zaehlt nie.
  */
 import { useEffect, useRef, useState } from "react";
 import { App as CapApp } from "@capacitor/app";
 import { watchAppActivity } from "../voice/micLifecycle";
 
-export const COUNTDOWN_MS = 4_000;
+/** Daniel 01.01.2027, 06:19 CET: „besser 10sekunden“ (vorher 4). */
+export const COUNTDOWN_MS = 10_000;
 const SCHRITT_MS = 100;
 /** Liegt zwischen zwei Schritten mehr, lief die App nicht. */
 const LUECKE_MS = 1_000;

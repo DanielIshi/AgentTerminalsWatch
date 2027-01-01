@@ -1,7 +1,7 @@
 /**
  * Review-Modus (clawd GH#5959, Spec CAD-planning docs/FREIGABE_GALERIE_SPEC.md): eine Karte je
  * Seite, Vollbild. Ja, Nein (Grund freiwillig), Spaeter; danach kommt die naechste. Nur mit
- * eingeschaltetem Auto-Review zaehlen vier Sekunden ohne Nein als Ja, sichtbar heruntergezaehlt
+ * eingeschaltetem Auto-Review zaehlen zehn Sekunden ohne Nein als Ja, sichtbar heruntergezaehlt
  * und nur bei Karten, die das duerfen. Nein oder Kommentar haelt an; ein neuer Entwurf zeigt
  * vorher/nachher. Kein Mikrofon, Videos stumm, Ton nur per Tipp.
  */
@@ -13,7 +13,7 @@ import Vergleich from "./Vergleich";
 import Diktat from "./Diktat";
 import { useWischen } from "./useWischen";
 import type { AutoReview } from "./useAutoReview";
-import { useCountdown, useVordergrund } from "./useCountdown";
+import { COUNTDOWN_MS, useCountdown, useVordergrund } from "./useCountdown";
 import { useVordergrundMeldung } from "./useVordergrundMeldung";
 import { useTon } from "./useTon";
 import type { Aktion, ReviewKarte, Reviews } from "./useReviews";
@@ -364,7 +364,7 @@ function Karte({ karte, reviews, auto, vorne, startEingabe, pausiert, geblaetter
       {moeglich && !eingabe && (
         <div className="rm-countdown" data-testid="countdown">
           <span>{karte.medium === "video" && !clipZuEnde ? "Countdown nach dem Clip" : `Freigabe in ${Math.ceil(rest / 1000)} s`}</span>
-          <i style={{ width: `${(rest / 4000) * 100}%` }} />
+          <i style={{ width: `${(rest / COUNTDOWN_MS) * 100}%` }} />
         </div>
       )}
       {eingabe ? (

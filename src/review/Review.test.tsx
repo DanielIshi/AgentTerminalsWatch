@@ -98,19 +98,44 @@ const tippe = async (name: string) => {
 };
 
 describe("Vorschau auf dem Startbildschirm", () => {
-  it("zeigt Zahl und TEST und blaettert alle 3 Sekunden, ohne je zu antworten", async () => {
+  it("zeigt Zahl und TEST und blaettert alle 10 Sekunden, ohne je zu antworten", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     render(<Root />);
     const strip = await vorschau();
     expect(strip.textContent).toContain("3 offene Reviews");
     expect(strip.textContent).toContain("TEST");
     expect(strip.textContent).toContain("Beitrag Eins");
-    await warte(3000);
+    await warte(10_000);
     expect(strip.textContent).toContain("Beitrag Zwei");
-    await warte(3000);
+    await warte(10_000);
     expect(strip.textContent).toContain("Video Drei");
     await warte(10 * 60_000);
     expect(server.posts).toEqual([]);
+  });
+
+  it("zeigt ein Video immer ganz: weiter geht es erst am Clip-Ende", async () => {
+    server.karten = [karte("k3", "Video Drei", "video"), karte("k1", "Beitrag Eins")];
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(<Root />);
+    const strip = await vorschau();
+    await waitFor(() => expect(screen.getByTestId("review-hintergrund").querySelector("video")).toBeTruthy());
+    await warte(50_000);
+    expect(strip.textContent).toContain("Video Drei");
+    fireEvent.ended(screen.getByTestId("review-hintergrund").querySelector("video")!);
+    await warte(50);
+    expect(strip.textContent).toContain("Beitrag Eins");
+    expect(server.posts).toEqual([]);
+  });
+
+  it("ein nicht abspielbares Video haelt die Vorschau nicht auf", async () => {
+    server.karten = [karte("k3", "Video Drei", "video"), karte("k1", "Beitrag Eins")];
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(<Root />);
+    const strip = await vorschau();
+    await waitFor(() => expect(screen.getByTestId("review-hintergrund").querySelector("video")).toBeTruthy());
+    fireEvent.error(screen.getByTestId("review-hintergrund").querySelector("video")!);
+    await warte(10_000);
+    expect(strip.textContent).toContain("Beitrag Eins");
   });
 
   it("liegt auch ueber der Agentenliste", async () => {
@@ -255,11 +280,11 @@ describe("Auto-Review (G4, G5)", () => {
     expect(server.posts).toEqual([]);
   });
 
-  it("4,0 s ohne Nein: Ja durch Zeit, sichtbar heruntergezaehlt, dann die naechste Karte", async () => {
+  it("10,0 s ohne Nein: Ja durch Zeit, sichtbar heruntergezaehlt, dann die naechste Karte", async () => {
     await imModus();
     expect(within(modus()).getByRole("button", { name: /Auto-Review/ }).textContent).toContain("AN");
-    expect(within(modus()).getByTestId("countdown").textContent).toContain("4");
-    await warte(3900);
+    expect(within(modus()).getByTestId("countdown").textContent).toContain("10");
+    await warte(9900);
     expect(server.posts).toEqual([]);
     expect(within(modus()).getByTestId("countdown").textContent).toContain("1");
     await warte(100);
@@ -268,9 +293,9 @@ describe("Auto-Review (G4, G5)", () => {
     expect(modus().textContent).toContain("Text zu Beitrag Zwei");
   });
 
-  it("Nein nach 3,9 s: kein Ja, auch spaeter nicht und nach 'Zurueck' auch nicht", async () => {
+  it("Nein nach 9,9 s: kein Ja, auch spaeter nicht und nach 'Zurueck' auch nicht", async () => {
     await imModus();
-    await warte(3900);
+    await warte(9900);
     fireEvent.click(within(modus()).getByRole("button", { name: "Nein" }));
     await warte(60_000);
     fireEvent.click(within(modus()).getByRole("button", { name: "Zurück" }));
@@ -293,20 +318,20 @@ describe("Auto-Review (G4, G5)", () => {
     expect(server.posts).toEqual([]);
   });
 
-  it("Video: die 4 Sekunden beginnen erst nach dem Clip-Ende", async () => {
+  it("Video: die 10 Sekunden beginnen erst nach dem Clip-Ende", async () => {
     server.karten = [karte("k3", "Video Drei", "video")];
     await imModus();
     await warte(60_000);
     expect(server.posts).toEqual([]);
     fireEvent.ended(modus().querySelector("video")!);
-    await warte(4000);
+    await warte(10_000);
     expect(jas()).toHaveLength(1);
   });
 
   it("Ja durch Zeit ist rueckholbar; die zurueckgeholte Karte laeuft nicht erneut ab", async () => {
     server.karten = [karte("k1", "Beitrag Eins")];
     await imModus();
-    await warte(4100);
+    await warte(10_100);
     fireEvent.click(within(modus()).getByRole("button", { name: "Zurückholen" }));
     await warte(100);
     ladeMedium();
@@ -335,14 +360,14 @@ describe("Der Zaehler steht still (G6)", () => {
     ["Handy gesperrt (Seite unsichtbar)", () => sichtbarkeit("hidden"), () => sichtbarkeit("visible")],
     ["App nicht vorne (Android appStateChange)", () => act(() => f.appState.forEach((c) => c({ isActive: false }))), () => act(() => f.appState.forEach((c) => c({ isActive: true })))],
     ["Fenster ohne Fokus", () => act(() => void window.dispatchEvent(new Event("blur"))), () => act(() => void window.dispatchEvent(new Event("focus")))],
-  ])("%s: kein Ja; danach volle 4 s", async (_n, weg, zurueck) => {
+  ])("%s: kein Ja; danach volle 10 s", async (_n, weg, zurueck) => {
     await imModus();
     await warte(3000);
     weg();
     await warte(10 * 60_000);
     expect(server.posts).toEqual([]);
     zurueck();
-    await warte(3900);
+    await warte(9900);
     expect(server.posts).toEqual([]);
     await warte(100);
     expect(jas()).toHaveLength(1);
