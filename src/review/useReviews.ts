@@ -234,7 +234,8 @@ export function useReviews(): Reviews {
     const meiner = ++lauf.current; // eine aeltere Antwort ueberschreibt keine neuere
     try {
       const s = await loadSettings(Preferences);
-      if (!s.user || !s.password) throw new Error("nicht angemeldet, Zugangsdaten unter Einstellungen eintragen");
+      // clawd GH#6168: ohne gespeicherte Zugangsdaten holt der Client das Token ueber die Web-Anmeldung;
+      // scheitert beides, meldet login() "Zugangsdaten fehlen".
       cfg.current = { baseUrl: s.baseUrl, user: s.user, password: s.password };
       void nachsenden();
       const neu = await client.reviewListe<ReviewListe>();
