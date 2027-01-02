@@ -21,6 +21,7 @@ import { describeAudio, playAudioB64 } from "./voice/playback";
 import "./voice/voice.css";
 import { FUER_DANIEL_URL, istDanielsFassung, leseAppId } from "./variante";
 import ReviewModus from "./review/ReviewModus";
+import { istGalerieStart } from "./galerieStart";
 import { useAutoReview } from "./review/useAutoReview";
 import ReviewVorschau from "./review/ReviewVorschau";
 import { useReviews } from "./review/useReviews";
@@ -157,6 +158,10 @@ export default function Root() {
     stopReading();
     setReviewStart(id);
   }, [stopReading]);
+  // clawd GH#6168: Das Desktop-Symbol startet mit #galerie -> Galerie sofort offen.
+  useEffect(() => {
+    if (istGalerieStart(location.hash)) oeffneReview("");
+  }, [oeffneReview]);
   useEffect(() => {
     if (reviewStart === null) void vorleser.drain();
   }, [reviewStart, vorleser]);
