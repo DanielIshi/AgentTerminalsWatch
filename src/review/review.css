@@ -97,3 +97,14 @@
 .rm-seitenzahl { flex: none; text-align: center; color: #94a8bd; font-size: 14px; }
 .rm-karte[data-text] .rm-text { max-height: 18%; }
 @keyframes rm-hoch { from { transform: translateY(60%); opacity: 0; } }
+
+/* clawd #7513: Schalter zeigen den wahren Zustand, nie nur ueber die Farbe */
+.rm-auto { display: inline-flex; align-items: center; gap: 6px; }
+.rm-schieber { width: 30px; height: 16px; border-radius: 8px; background: #556; position: relative; transition: background .2s; }
+.rm-schieber::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; transition: left .25s; }
+.rm-auto[data-an] .rm-schieber { background: #2e9d4f; }
+.rm-auto[data-an] .rm-schieber::after { left: 16px; }
+.rm-auto[data-von-selbst-aus] { animation: rm-blink .5s ease-in-out 3; }
+@keyframes rm-blink { 50% { opacity: .35; } }
+.rm-gespeichert { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); background: #1f6f3a; color: #fff; padding: 10px 18px; border-radius: 10px; z-index: 50; }
+.rm-ton[data-lage="keinTon"] { opacity: .7; text-decoration: line-through; }

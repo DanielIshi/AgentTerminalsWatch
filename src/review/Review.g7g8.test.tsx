@@ -127,7 +127,7 @@ async function ablaufen() {
 }
 
 describe("G7: Nein oder Kommentar haelt an", () => {
-  it("Kommentar nach 9,9 s: kein Ja, Wortlaut geht an den Server, die Karte bleibt", async () => {
+  it("Kommentar nach 9,9 s: kein Ja, Wortlaut geht an den Server, dann weiter zur naechsten (#7520)", async () => {
     await imModus();
     await warte(9900);
     await act(async () => void fireEvent.click(knopf("Anmerkung")));
@@ -139,10 +139,9 @@ describe("G7: Nein oder Kommentar haelt an", () => {
     expect(server.posts.map((p) => [p.karte, p.aktion, p.grund])).toEqual([
       ["k1", "angehalten", ""],
       ["k1", "kommentar", "Schrift bitte größer"],
-    ]);
-    expect(modus().textContent).toContain("Text 1");
-    expect(modus().textContent).toContain("Schrift bitte größer");
-    expect(countdown()).toBeNull();
+    ].concat(server.posts.slice(2).map((p) => [p.karte, p.aktion, p.grund])));
+    expect(server.posts.slice(2).some((p) => p.karte === "k1")).toBe(false);
+    expect(modus().textContent).not.toContain("Text 1");
   });
 
   it("ein gesprochener Kommentar (kommt beim Server an) haelt den Countdown an", async () => {

@@ -12,7 +12,8 @@ const FREIGABE_MS = 400;
 const LANG_S = 180;
 const RATE_LANG = 24_000;
 
-export type TonLage = "laedt" | "an" | "aus" | "blockiert" | "fehler";
+/** keinTon: die Datei kam an, hat aber keine lesbare Tonspur (clawd #7510). */
+export type TonLage = "laedt" | "an" | "aus" | "blockiert" | "fehler" | "keinTon";
 
 /** wunsch gilt fuer den ganzen Review-Durchgang: wer den Ton abstellt, hat auch danach Ruhe. */
 export function useTon(url: string | undefined, video: () => HTMLVideoElement | null, wunsch: { current: boolean }) {
@@ -78,7 +79,14 @@ export function useTon(url: string | undefined, video: () => HTMLVideoElement | 
       kontext.current = k;
       if (k.state === "suspended") await Promise.race([k.resume(), new Promise((f) => window.setTimeout(f, FREIGABE_MS))]);
       if (k.state === "suspended") neu = "blockiert";
-      else puffer.current ??= await k.decodeAudioData(await (await fetch(url)).arrayBuffer());
+      else if (!puffer.current) {
+        const daten = await (await fetch(url)).arrayBuffer();
+        try {
+          puffer.current = await k.decodeAudioData(daten);
+        } catch {
+          neu = "keinTon"; // geladen, aber ohne Tonspur
+        }
+      }
     } catch {
       neu = "fehler";
     }

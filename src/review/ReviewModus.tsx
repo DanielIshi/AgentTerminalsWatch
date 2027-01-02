@@ -43,6 +43,8 @@ type Fest = Anzeige & { nein?: boolean; zurueckZu?: Anzeige };
 
 /** clawd #7501 (Daniel 02.01.2027): Nein ohne Tippen, Claude traegt den Grund aus dem Gespraech nach. */
 const GRUND_BEI_CLAUDE = "Grund bei Claude (Sprachmodus)";
+/** clawd #7520: so lange steht "gespeichert", dann kommt die naechste Karte. */
+const WEITER_MS = 1500;
 
 export default function ReviewModus({ reviews, startId, auto, spricht = false, onSchliessen }: ReviewModusProps) {
   // Reihenfolge dieses Durchgangs, beginnend bei der angetippten Karte; Neues haengt hinten an.
@@ -64,6 +66,12 @@ export default function ReviewModus({ reviews, startId, auto, spricht = false, o
   const [gross, setGross] = useState<string | null>(null);
   // Wer wischt, liest: bis zur naechsten Antwort laeuft kein Countdown.
   const [geblaettert, setGeblaettert] = useState(false);
+  /** clawd #7520: kurze Meldung, erst nach Bestaetigung durch den Server. */
+  const [gespeichert, setGespeichert] = useState("");
+  const meldeGespeichert = (text: string) => {
+    setGespeichert(text);
+    window.setTimeout(() => setGespeichert((t) => (t === text ? "" : t)), WEITER_MS + 1000);
+  };
   const [, neuZeigen] = useState(0);
   const tonWunsch = useRef(true);
 
@@ -88,9 +96,8 @@ export default function ReviewModus({ reviews, startId, auto, spricht = false, o
     const ziel = nachbar(richtung);
     if (!ziel || !karte) return;
     if (auto.an) {
-      reviews.halten(karte.id, karte.fassung ?? 1);
-      auto.getippt();
-      setGeblaettert(true);
+      reviews.halten(karte.id, karte.fassung ?? 1); // die verlassene bleibt offen, nie durch Zeit
+      auto.getippt(); // clawd #7510: die neue Karte laeuft mit vollem Countdown, kein Anhalten
     }
     setFest(null);
     setRueckfrage(null);
@@ -138,14 +145,19 @@ export default function ReviewModus({ reviews, startId, auto, spricht = false, o
           {stelle ? `${folge.current.indexOf(stelle) + 1} von ${folge.current.length}` : "Review"}
           <button type="button" aria-label="Nächste Karte" disabled={!nachbar(1)} onClick={() => blaettern(1)}>›</button>
         </span>
-        <button type="button" className="rm-auto" aria-pressed={auto.an} onClick={() => { setGeblaettert(false); auto.setzen(!auto.an); }}>
-          Auto-Review: {auto.an ? "AN" : "AUS"}
+        <button type="button" className="rm-auto" aria-pressed={auto.an}
+          data-an={auto.an || undefined} data-von-selbst-aus={(!auto.an && !!auto.hinweis) || undefined}
+          title={auto.an ? "Auto-Review an: 10 Sekunden ohne Nein geben frei. Tippen schaltet aus." : "Auto-Review aus: nichts geht ohne deinen Tipp durch. Tippen schaltet an."}
+          onClick={() => { setGeblaettert(false); auto.setzen(!auto.an); }}>
+          <i className="rm-schieber" aria-hidden="true" />
+          Auto-Review: {auto.an ? "AN ✓" : "AUS"}
         </button>
         <button type="button" onClick={onSchliessen}>Schließen</button>
       </div>
       {reviews.test && <div className="rv-test rm-test">TEST · es geht nichts raus</div>}
       {reviews.fehler && <div className="rm-fehler">Reviews nicht abrufbar: {reviews.fehler}</div>}
-      {auto.hinweis && <div className="rm-nur" role="status">{auto.hinweis}</div>}
+      {auto.hinweis && <div className="rm-nur rm-auto-aus" role="status">{auto.hinweis}</div>}
+      {gespeichert && <div className="rm-gespeichert" role="status" data-testid="gespeichert">{gespeichert}</div>}
       <Rueckholen reviews={reviews} onTipp={auto.getippt} />
       {rueckfrage && (
         <div className="rm-rueckfrage" role="alertdialog" aria-label="Vorige Karte ablehnen?">
@@ -178,6 +190,7 @@ export default function ReviewModus({ reviews, startId, auto, spricht = false, o
           onTippt={tippt}
           onAbgelehnt={() => abgelehnt.current.add(stelle!)}
           onSpaeter={() => setSpaeter((s) => [...s, stelle!])}
+          onGespeichert={meldeGespeichert}
         />
         </div>
       ) : (
@@ -218,11 +231,12 @@ interface KartenProps {
   onTippt: (an: boolean) => void;
   onAbgelehnt: () => void;
   onSpaeter: () => void;
+  onGespeichert: (text: string) => void;
 }
 
 const uhrzeit = (iso: string) => new Date(iso).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
 
-function Karte({ karte, reviews, auto, vorne, tonWunsch, spricht, startEingabe, pausiert, geblaettert, onEntschieden, meintVorige, onTippt, onAbgelehnt, onSpaeter }: KartenProps) {
+function Karte({ karte, reviews, auto, vorne, tonWunsch, spricht, startEingabe, pausiert, geblaettert, onEntschieden, meintVorige, onTippt, onAbgelehnt, onSpaeter, onGespeichert }: KartenProps) {
   const medium = reviews.material(karte);
   const fassung = karte.fassung ?? 1;
   const url = medium && "url" in medium ? medium.url : undefined;
@@ -276,6 +290,7 @@ function Karte({ karte, reviews, auto, vorne, tonWunsch, spricht, startEingabe, 
     setFehler("");
     try {
       await reviews.antworten(karte.id, aktion, { fassung, grund: aktion === "nein" ? mitSeite((grundText ?? grund).trim()) : "", medium_geladen: geladen, durch_zeit });
+      if (!durch_zeit) onGespeichert("Dein Feedback ist gespeichert");
       if (durch_zeit) auto.zeitJa();
       else {
         auto.getippt();
@@ -315,10 +330,13 @@ function Karte({ karte, reviews, auto, vorne, tonWunsch, spricht, startEingabe, 
     setEingabe(null);
     onTippt(false);
   };
-  const sendeNotiz = () => {
-    reviews.anmerken(karte.id, fassung, mitSeite(notiz.trim()));
+  const sendeNotiz = async () => {
+    const angekommen = reviews.anmerken(karte.id, fassung, mitSeite(notiz.trim()));
     auto.getippt();
     schliesseEingabe();
+    const ok = await angekommen;
+    onGespeichert(ok ? "Dein Feedback ist gespeichert" : "Noch nicht angekommen, die App sendet es von selbst nach");
+    window.setTimeout(onSpaeter, WEITER_MS); // clawd #7520: weiter zur naechsten, die Karte wartet auf neue Fassung
   };
   const anmerkungen = reviews.anmerkungen(karte);
 
@@ -367,10 +385,22 @@ function Karte({ karte, reviews, auto, vorne, tonWunsch, spricht, startEingabe, 
           <button type="button" onClick={() => void spiele(0)}>⟲ Von vorn</button>
           <button type="button" aria-label="10 Sekunden zurück" onClick={() => void spiele(Math.max(0, (videoRef.current?.currentTime ?? 0) - ZURUECK_S))}>−10 s</button>
           <button type="button" onClick={() => (spielt ? halte() : void spiele())}>{spielt ? "Pause" : "Weiter"}</button>
-          <button type="button" data-blockiert={ton.lage === "blockiert" || undefined} onClick={ton.umschalten}>{ton.lage === "an" || ton.lage === "laedt" ? "Ton aus" : "Ton an"}</button>
+          <button type="button" className="rm-ton" data-lage={ton.lage} data-blockiert={ton.lage === "blockiert" || undefined}
+            disabled={ton.lage === "keinTon"}
+            aria-label={ton.lage === "an" || ton.lage === "laedt" ? "Ton aus" : ton.lage === "keinTon" ? "Kein Ton" : "Ton an"}
+            title={ton.lage === "an" || ton.lage === "laedt" ? "Ton läuft, tippen schaltet aus" : ton.lage === "blockiert" ? "Der Browser hält den Ton zurück: tippen für Ton" : ton.lage === "keinTon" ? "Dieses Video hat keinen Ton" : "Ton aus, tippen schaltet an"}
+            onClick={ton.umschalten}>
+            {ton.lage === "an" || ton.lage === "laedt" ? "🔊 Ton aus" : ton.lage === "blockiert" ? "🔈 Tippen für Ton" : ton.lage === "keinTon" ? "🚫 Kein Ton" : "🔇 Ton an"}
+          </button>
         </div>
       )}
-      {ton.lage === "fehler" && <div className="rm-fehler">Ton nicht abspielbar</div>}
+      {ton.lage === "fehler" && <div className="rm-fehler">Ton nicht ladbar (Verbindung oder Datei). Tippe auf „Ton an“ für einen neuen Versuch.</div>}
+      {ton.lage === "keinTon" && (
+        <div className="rm-fehler" role="alert">
+          Dieses Video hat keinen Ton. Es hätte dir nicht vorgelegt werden dürfen.
+          <button type="button" disabled={zu} onClick={() => void antworte("nein", false, "Video hat keinen Ton, zurückgegeben")}>Zurückgeben</button>
+        </div>
+      )}
       {(istText || !karte.vorher) && <div className="rm-text">{karte.text}</div>}
       {reviews.gestoppt && <div className="rm-fehler">Gestoppt: Ja zählt zurzeit nicht.</div>}
       {fehler && <div className="rm-fehler" role="alert">{fehler}</div>}
@@ -384,7 +414,6 @@ function Karte({ karte, reviews, auto, vorne, tonWunsch, spricht, startEingabe, 
           ))}
         </ul>
       )}
-      {auto.an && geblaettert && <div className="rm-nur">Durch Wischen angehalten.</div>}
       {auto.an && !geblaettert && !darfZeit && (
         <div className="rm-nur" data-testid="karten-satz">
           {reviews.gehalten.has(karte.id)

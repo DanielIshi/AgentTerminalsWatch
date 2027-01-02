@@ -128,20 +128,19 @@ async function wische(dx: number, dy = 0, { von = 200, ziel = ".rm-text" } = {})
 }
 
 describe("Anmerkung", () => {
-  it("steht auf jeder Karte, auch ohne Auto-Review, und nach dem Senden mit Uhrzeit untereinander", async () => {
+  it("steht auf jeder Karte; nach dem Senden: bestaetigt, gespeichert gemeldet, dann die naechste (#7520)", async () => {
     await imModus();
     await tippe("Anmerkung");
     schreibe("Logo fehlt");
     await tippe("Anmerkung senden");
-    await tippe("Anmerkung");
-    schreibe("und heller");
-    await tippe("Anmerkung senden");
-    expect(kommentare().map((p) => [p.karte, p.grund, p.fassung])).toEqual([["k1", "Logo fehlt", 1], ["k1", "und heller", 1]]);
-    expect(liste()).toHaveLength(2);
+    await warte(300);
+    expect(kommentare().map((p) => [p.karte, p.grund, p.fassung])).toEqual([["k1", "Logo fehlt", 1]]);
     expect(liste()[0]).toMatch(/\d\d:\d\d.*Logo fehlt/);
+    expect(modus().querySelector("[data-testid=gespeichert]")!.textContent).toBe("Dein Feedback ist gespeichert");
     expect(text()).toBe("Text 1");
+    await warte(1500);
+    expect(text()).toBe("Text 2");
     expect(entscheidungen()).toEqual([]);
-    expect(knopf("Ja").disabled).toBe(false);
   });
 
   it("zeigt die Antwort darunter", async () => {
@@ -160,8 +159,7 @@ describe("Anmerkung", () => {
     schreibe("x");
     await tippe("Anmerkung senden");
     await warte(60_000);
-    expect(entscheidungen()).toEqual([]);
-    expect(text()).toBe("Text 1");
+    expect(entscheidungen().filter((p) => p.karte === "k1")).toEqual([]); // die naechste darf durch Zeit
   });
 
   it("ohne Netz: sofort sichtbar, ueberlebt den Neustart, geht spaeter raus und zaehlt einmal", async () => {
@@ -238,14 +236,15 @@ describe("Wischen", () => {
     expect(server.posts).toEqual([]);
   });
 
-  it("bei Auto-Review haelt Wischen an: weder die verlassene noch die neue Karte laeuft durch", async () => {
+  it("Wischen haelt Auto-Review nicht an: die verlassene bleibt offen, die neue laeuft mit vollem Countdown (#7510)", async () => {
     await imModus({ auto: true });
     await warte(2000);
     await wische(-200);
+    expect(knopf("Auto-Review: AN ✓")).toBeTruthy();
     await warte(60_000);
-    await wische(200);
-    await warte(60_000);
-    expect(entscheidungen()).toEqual([]);
+    const e = entscheidungen();
+    expect(e.filter((p) => p.karte === "k1")).toEqual([]);
+    expect(e.some((p) => p.karte !== "k1" && p.aktion === "ja" && p.durch_zeit === true)).toBe(true);
     expect(server.posts.map((p) => [p.karte, p.aktion])).toContainEqual(["k1", "angehalten"]);
   });
 

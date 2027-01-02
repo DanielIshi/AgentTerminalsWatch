@@ -11,6 +11,9 @@ import { loadSettings } from "../voice/settings";
 import { base64ToBlob } from "../voice/recorder";
 import { APP_COMMIT } from "../buildInfo";
 
+/** clawd #7520: so lange wartet die App auf die Bestaetigung einer Anmerkung, dann geht sie trotzdem weiter. */
+const BESTAETIGT_MS = 8000;
+
 export const ABRUF_MS = 30_000;
 
 export interface ReviewKarte {
@@ -58,7 +61,8 @@ export interface Reviews {
   /** Angetipptes Nein oder Kommentar: ueberlebt den App-Neustart und geht (auch spaeter) an den Server. */
   halten(karte: string, fassung: number): void;
   /** Anmerkung: gilt sofort, geht (auch spaeter) an den Server, entscheidet nichts. */
-  anmerken(karte: string, fassung: number, text: string): void;
+  /** true, sobald der Server die Anmerkung hat (clawd #7520); false nach BESTAETIGT_MS, sie bleibt zum Nachsenden. */
+  anmerken(karte: string, fassung: number, text: string): Promise<boolean>;
   anmerkungen(karte: ReviewKarte): Anmerkung[];
   /** Diktat ueber den Sprachweg der App (POST /api/stt). */
   erkenne(ton: Blob): Promise<string>;
@@ -193,6 +197,16 @@ export function useReviews(): Reviews {
       const kennung = `${geraeteKennung()}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
       speichere([...wartende(), { karte: id, fassung, grund: text, kennung, verfasst: new Date().toISOString() }]);
       void nachsenden();
+      return (async () => {
+        const bis = Date.now() + BESTAETIGT_MS;
+        for (;;) {
+          const w = wartende().find((x) => x.kennung === kennung);
+          if (!w) return true; // angekommen und geloescht
+          if (w.abgewiesen || Date.now() > bis) return false;
+          await new Promise((f) => window.setTimeout(f, 200));
+          void nachsenden();
+        }
+      })();
     },
     [nachsenden, setzeGehalten, speichere],
   );
