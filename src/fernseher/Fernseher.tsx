@@ -40,7 +40,7 @@ export function Fernseher({ reviews }: { reviews: Quelle }) {
   };
   const anKarte = useRef<((t: Taste) => void) | null>(null);
   const beiTaste = useRef<(e: KeyboardEvent) => void>(() => {});
-  const abgemeldet = /^nicht angemeldet/.test(reviews.fehler);
+  const abgemeldet = /nicht angemeldet|Zugangsdaten fehlen/i.test(reviews.fehler); // GH#6168: ohne Web-Anmeldung und ohne gespeicherte Daten
   beiTaste.current = (e) => {
     const t = TASTEN[e.key];
     if (e.key === "ArrowRight" || e.key === "MediaTrackNext") gehe(1);
