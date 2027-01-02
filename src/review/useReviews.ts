@@ -14,6 +14,8 @@ import { APP_COMMIT } from "../buildInfo";
 /** clawd #7520: so lange wartet die App auf die Bestaetigung einer Anmerkung, dann geht sie trotzdem weiter. */
 const BESTAETIGT_MS = 8000;
 
+/** clawd #7577: so lange steht "Per Sprache mit Claude ..." da. */
+export const SPRACH_HINWEIS_MS = 6_000;
 export const ABRUF_MS = 30_000;
 
 export interface ReviewKarte {
@@ -30,6 +32,8 @@ export interface ReviewKarte {
   anmerkungen?: Anmerkung[];
   durch_zeit?: boolean;
   rueckholbar?: boolean;
+  /** clawd #7577: Daniel hat es Claude gesagt, nicht getippt. */
+  per_sprache?: PerSprache | null;
   /** Ab 2: neu vorgelegter Entwurf derselben Karte, dann mit vorher. */
   fassung?: number;
   vorher?: { text: string; grund: string; medium: ReviewKarte["medium"] };
@@ -40,9 +44,17 @@ interface ReviewListe {
   karten: ReviewKarte[];
 }
 export type Aktion = "ja" | "nein" | "spaeter" | "zurueck" | "angehalten" | "kommentar";
+export interface PerSprache {
+  aktion: "ja" | "nein" | "anmerkung";
+  um: string;
+}
 export interface Lage {
   status: ReviewKarte["status"];
   gehalten: boolean;
+  per_sprache?: PerSprache;
+}
+export interface SprachHinweis extends PerSprache {
+  karte: string;
 }
 export type Medium = { url: string } | { fehler: string };
 
@@ -70,6 +82,9 @@ export interface Reviews {
   lies(text: string): Promise<ArrayBuffer>;
   /** Der Server weiss es schon; nur auf diesem Geraet merken. */
   merkeGehalten(karte: string): void;
+  /** clawd #7577: zuletzt per Sprache entschieden, fuer den Hinweis (verschwindet nach HINWEIS_MS). */
+  sprachHinweis: SprachHinweis | null;
+  meldeSprache(karte: string, p: PerSprache): void;
   vordergrund(karte: string | null, fassung?: number): Promise<Lage>;
   /** Material genau dieser Fassung, auch wenn es inzwischen eine neuere gibt. */
   material(karte: ReviewKarte, vorher?: boolean): Medium | undefined;
@@ -156,6 +171,15 @@ export function useReviews(): Reviews {
     return true;
   }, []);
   const merkeGehalten = useCallback((id: string) => void setzeGehalten(id, true), [setzeGehalten]);
+  const [sprachHinweis, setSprachHinweis] = useState<SprachHinweis | null>(null);
+  const gemeldetSprache = useRef("");
+  const meldeSprache = useCallback((karte: string, p: PerSprache) => {
+    const schluessel = `${karte}|${p.aktion}|${p.um}`;
+    if (gemeldetSprache.current === schluessel) return;
+    gemeldetSprache.current = schluessel;
+    setSprachHinweis({ karte, ...p });
+    window.setTimeout(() => setSprachHinweis((h) => (h?.karte === karte && h.um === p.um ? null : h)), SPRACH_HINWEIS_MS);
+  }, []);
   const [wartend, setWartend] = useState(wartende);
   const speichere = useCallback((liste: Wartend[]) => {
     localStorage.setItem(NACHSENDEN, JSON.stringify(liste));
@@ -333,7 +357,9 @@ export function useReviews(): Reviews {
     fehler,
     neuLaden,
     antworten,
-    zurueckholbar: liste.karten.filter((k) => k.status === "ja" && k.durch_zeit && k.rueckholbar),
+    zurueckholbar: liste.karten.filter((k) => k.status === "ja" && (k.durch_zeit || k.per_sprache?.aktion === "ja") && k.rueckholbar),
+    sprachHinweis,
+    meldeSprache,
     gehalten,
     halten,
     merkeGehalten,

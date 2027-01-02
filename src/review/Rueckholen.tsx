@@ -14,8 +14,8 @@ export default function Rueckholen({ reviews, onTipp }: { reviews: Reviews; onTi
     <div className="rv-rueck">
       {reviews.zurueckholbar.map((k) => (
         <div key={k.id}>
-          <span>Ja durch Zeit: {k.art}</span>
-          <button type="button" onClick={() => zurueck(k.id, k.fassung ?? 1)}>Zurückholen</button>
+          <span>{k.per_sprache?.aktion === "ja" ? "Per Sprache mit Claude freigegeben" : "Ja durch Zeit"}: {k.art}</span>
+          <button type="button" onClick={() => zurueck(k.id, k.fassung ?? 1)}>{k.per_sprache ? "Rückgängig" : "Zurückholen"}</button>
         </div>
       ))}
       {fehler && <div role="alert">{fehler}</div>}

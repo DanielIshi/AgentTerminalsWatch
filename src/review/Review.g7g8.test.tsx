@@ -166,6 +166,20 @@ describe("G7: Nein oder Kommentar haelt an", () => {
     expect(server.posts).toEqual([]);
   });
 
+  it("Ja per Sprache (clawd #7577): binnen 1 s Hinweis, naechste Karte, Rueckgaengig; Hinweis geht wieder", async () => {
+    await imModus({ auto: false });
+    server.lage = { status: "ja", gehalten: false, per_sprache: { aktion: "ja", um: "2027-01-02T11:10:00+00:00" } } as typeof server.lage;
+    server.karten = server.karten.map((k) => (k.id === "k1" ? { ...k, status: "ja", rueckholbar: true, per_sprache: { aktion: "ja", um: "x" } } : k));
+    await warte(1100);
+    server.lage = { status: "offen", gehalten: false };
+    await warte(100);
+    expect(modus().textContent).toContain("Per Sprache mit Claude freigegeben");
+    expect(modus().textContent).toContain("Text 2");
+    expect(jas()).toEqual([]);
+    await warte(6_100);
+    expect(modus().querySelector(".rm-sprache")).toBeNull();
+  });
+
   it("meldet die grosse Karte, und null bei gesperrtem Handy und beim Schliessen", async () => {
     await imModus({ auto: false });
     await warte(2100);

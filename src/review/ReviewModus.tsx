@@ -16,6 +16,13 @@ import { useWischen } from "./useWischen";
 import type { AutoReview } from "./useAutoReview";
 import { COUNTDOWN_MS, useCountdown, useVordergrund } from "./useCountdown";
 import { useVordergrundMeldung } from "./useVordergrundMeldung";
+
+/** clawd #7577: was Daniel zu Claude gesagt hat, steht kurz oben; die naechste Karte ist schon da. */
+const SPRACH_TEXT = {
+  ja: "Per Sprache mit Claude freigegeben",
+  nein: "Per Sprache mit Claude abgelehnt",
+  anmerkung: "Per Sprache mit Claude angemerkt",
+} as const;
 import { useTon } from "./useTon";
 import type { Aktion, ReviewKarte, Reviews } from "./useReviews";
 
@@ -157,6 +164,11 @@ export default function ReviewModus({ reviews, startId, auto, spricht = false, o
       {reviews.test && <div className="rv-test rm-test">TEST · es geht nichts raus</div>}
       {reviews.fehler && <div className="rm-fehler">Reviews nicht abrufbar: {reviews.fehler}</div>}
       {auto.hinweis && <div className="rm-nur rm-auto-aus" role="status">{auto.hinweis}</div>}
+      {reviews.sprachHinweis && (
+        <div className="rm-sprache" role="status" data-aktion={reviews.sprachHinweis.aktion}>
+          {SPRACH_TEXT[reviews.sprachHinweis.aktion]}
+        </div>
+      )}
       {gespeichert && <div className="rm-gespeichert" role="status" data-testid="gespeichert">{gespeichert}</div>}
       <Rueckholen reviews={reviews} onTipp={auto.getippt} />
       {rueckfrage && (

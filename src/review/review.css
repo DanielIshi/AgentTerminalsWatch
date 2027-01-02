@@ -122,3 +122,11 @@
 @media (prefers-reduced-motion: reduce) {
   .rm-diktat-an button { animation: none; }
 }
+
+/* clawd #7577: Hinweis nach Ja/Nein/Anmerkung per Sprache */
+.rm-sprache { position: fixed; left: 50%; top: 12px; transform: translateX(-50%); z-index: 40;
+  background: #1f7a3a; color: #fff; padding: 10px 16px; border-radius: 10px; font-weight: 600;
+  animation: rm-sprache-rein .25s ease-out; }
+.rm-sprache[data-aktion="nein"] { background: #8a2a2a; }
+.rm-sprache[data-aktion="anmerkung"] { background: #35508a; }
+@keyframes rm-sprache-rein { from { transform: translate(-30%, 0); opacity: 0; } to { transform: translateX(-50%); opacity: 1; } }

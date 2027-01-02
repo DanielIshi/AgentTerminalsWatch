@@ -25,6 +25,7 @@ export function useVordergrundMeldung(reviews: Reviews, karte: string | undefine
         .vordergrund(karte, fassung)
         .then((lage) => {
           if (lage?.gehalten) ziel.current.merkeGehalten(karte);
+          if (lage?.per_sprache) ziel.current.meldeSprache(karte, lage.per_sprache); // clawd #7577
           if (lage?.status && lage.status !== "offen") void ziel.current.neuLaden();
         })
         .catch(() => undefined); // ohne Server kommt auch kein Ja an
