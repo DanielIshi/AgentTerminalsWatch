@@ -56,6 +56,12 @@ describe("tts", () => {
     expect(r.dauer_tts_s).toBe(1.25);
     expect(atob(r.audio_b64)).toBe(String.fromCharCode(1, 2, 3, 4));
     expect(calls[1].url).toBe("https://x.ts.net:8443/api/tts");
+    expect(JSON.parse(String(calls[1].init?.body))).toEqual({ text: "hallo" });
+  });
+  it("kennzeichnet interne Texte, damit der Dienst sie nie an Dritte gibt (clawd GH#5959)", async () => {
+    const { c, calls } = client(() => new Response(new Uint8Array([1]), { status: 200 }));
+    await c.tts("Entwurf", true);
+    expect(JSON.parse(String(calls[1].init?.body))).toEqual({ text: "Entwurf", intern: true });
   });
   it("nach 401 genau einmal neu anmelden", async () => {
     let n = 0;

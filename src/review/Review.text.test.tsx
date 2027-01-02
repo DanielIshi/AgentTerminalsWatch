@@ -135,7 +135,7 @@ describe("Textkarte", () => {
     ton.entsperrbar = true;
     lies.mockRejectedValueOnce(new Error("HTTP 502"));
     await klick("Ton an");
-    expect(screen.getByText(/Vorlesen nicht möglich/)).toBeTruthy();
+    expect(screen.getByText(/Vorlesen gerade nicht möglich/)).toBeTruthy();
     expect(seite()).toContain("Erster Absatz.");
     await klick("Weiter");
     expect(ton.quellen.length).toBe(1);
