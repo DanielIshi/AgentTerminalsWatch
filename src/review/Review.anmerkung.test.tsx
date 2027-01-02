@@ -43,7 +43,7 @@ const karte = (n: number, extra: Record<string, unknown> = {}): Karte => ({
   id: `k${n}`, medium: "bild", status: "offen", art: `Beitrag ${n}`, ziel: "Ziel", wann: "Beispiel",
   text: `Text ${n}`, rueckholbar: false, einstufung: "zeit_erlaubt", fassung: 1, anmerkungen: [], ...extra,
 });
-const server = { karten: [] as Karte[], posts: [] as Record<string, unknown>[], ohneNetz: false };
+const server = { karten: [] as Karte[], posts: [] as Record<string, unknown>[], ohneNetz: false, abweisen: false };
 const json = (d: unknown) => ({ ok: true, status: 200, json: async () => d }) as never;
 
 async function netz(url: string, init?: RequestInit) {
@@ -55,6 +55,7 @@ async function netz(url: string, init?: RequestInit) {
   if (pfad === "/api/atw/reviews/vordergrund") return json({ status: "offen", gehalten: false });
   if (pfad === "/api/stt") return json({ text: "bitte heller" });
   if (pfad === "/api/atw/reviews/antwort") {
+    if (server.abweisen) return { ok: false, status: 409, json: async () => ({ detail: "unbekannte Karte" }), text: async () => "unbekannte Karte" } as never;
     const leib = JSON.parse(String(init?.body));
     server.posts.push(leib);
     server.karten = server.karten.map((k) => {
@@ -72,7 +73,7 @@ beforeEach(() => {
   localStorage.setItem("CapacitorStorage.voice.user", "daniel");
   localStorage.setItem("CapacitorStorage.voice.password", "p");
   vi.stubGlobal("fetch", vi.fn(netz));
-  Object.assign(server, { karten: [karte(1), karte(2), karte(3)], posts: [], ohneNetz: false });
+  Object.assign(server, { karten: [karte(1), karte(2), karte(3)], posts: [], ohneNetz: false, abweisen: false });
   Object.assign(f, { zurueck: [], nativ: false, mikro: { offen: 0, zu: 0 }, pegel: 0 });
   let n = 0;
   URL.createObjectURL = vi.fn(() => `blob:karte-${++n}`);
@@ -177,6 +178,36 @@ describe("Anmerkung", () => {
     expect(kommentare().map((p) => p.grund)).toEqual(["im Funkloch"]);
     expect(liste()).toHaveLength(1);
     expect(liste()[0]).not.toContain("wird noch gesendet");
+  });
+
+  it("clawd #7505: ein Nein ohne Netz geht nicht verloren und geht von selbst raus", async () => {
+    await imModus();
+    server.ohneNetz = true;
+    await tippe("Nein");
+    fireEvent.change(im().getByRole("textbox", { name: "Grund (freiwillig)" }), { target: { value: "zu lang" } });
+    await tippe("Nein senden");
+    await warte(300);
+    expect(modus().querySelector("[data-testid=gespeichert]")!.textContent).toMatch(/Noch nicht angekommen/);
+    server.ohneNetz = false;
+    await warte(31_000); // naechster Abruf (ABRUF_MS) oder das online-Ereignis schickt es nach
+    expect(server.posts.filter((p) => p.aktion === "nein").map((p) => [p.karte, p.grund])).toEqual([["k1", "zu lang"]]);
+    expect(server.posts.some((p) => p.aktion === "ja")).toBe(false);
+  });
+
+  it("clawd #7505: vom Server Abgewiesenes wird beim naechsten Start genau einmal neu gesendet", async () => {
+    await imModus();
+    server.abweisen = true; // wie 11:04: Karte war schon herausgenommen
+    await tippe("Anmerkung");
+    schreibe("Tacho verdeckt");
+    await tippe("Anmerkung senden");
+    await warte(300);
+    expect(liste()[0]).toContain("Tacho verdeckt"); // der Text bleibt sichtbar
+    cleanup();
+    vi.useRealTimers();
+    server.abweisen = false; // der Server nimmt es inzwischen an
+    await imModus();
+    await warte(300);
+    expect(kommentare().map((p) => p.grund)).toEqual(["Tacho verdeckt"]);
   });
 
   it("clawd #7519: Anmerkung oeffnet das Mikrofon sofort; Tippen ins Feld schaltet es ab", async () => {

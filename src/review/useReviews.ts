@@ -74,7 +74,8 @@ export interface Reviews {
   /** Material genau dieser Fassung, auch wenn es inzwischen eine neuere gibt. */
   material(karte: ReviewKarte, vorher?: boolean): Medium | undefined;
   /** Wirft, wenn die Antwort nicht eingetragen wurde. */
-  antworten(karte: string, aktion: Aktion, extra: { fassung: number; grund?: string; medium_geladen?: boolean; durch_zeit?: boolean }): Promise<void>;
+  /** false: ein Nein ist noch nicht angekommen, die App sendet es von selbst nach (clawd #7505). */
+  antworten(karte: string, aktion: Aktion, extra: { fassung: number; grund?: string; medium_geladen?: boolean; durch_zeit?: boolean }): Promise<boolean | void>;
 }
 
 const meldung = (e: unknown) => String((e as Error)?.message ?? e);
@@ -100,6 +101,10 @@ interface Wartend {
   kennung?: string;
   verfasst?: string;
   abgewiesen?: boolean;
+  /** clawd #7505: ein Nein, das beim Tippen nicht ankam; grund ist sein Grund. */
+  nein?: boolean;
+  /** Nach einer Absage einmal bei einem spaeteren Start neu versucht (der Server kann es inzwischen annehmen). */
+  erneut?: boolean;
 }
 
 const gleich = (a: Wartend, b: Wartend) => a.karte === b.karte && a.fassung === b.fassung && a.kennung === b.kennung;
@@ -168,7 +173,8 @@ export function useReviews(): Reviews {
         if (!w) break;
         const { karte, fassung, grund = "", kennung = "", verfasst = "" } = w;
         try {
-          await client.reviewAntwort({ karte, fassung, aktion: kennung ? "kommentar" : "angehalten", medium_geladen: false, grund, durch_zeit: false, ...(kennung ? { kennung, verfasst } : {}) });
+          const aktion = w.nein ? "nein" : kennung ? "kommentar" : "angehalten";
+          await client.reviewAntwort({ karte, fassung, aktion, medium_geladen: false, grund, durch_zeit: false, ...(kennung && !w.nein ? { kennung, verfasst } : {}) });
         } catch (e) {
           if (!/HTTP (400|409|422)/.test(meldung(e))) break; // nur eine endgueltige Absage erledigt es
           if (kennung) {
@@ -176,7 +182,7 @@ export function useReviews(): Reviews {
             continue;
           }
         }
-        if (kennung) await neuLadenRef.current(); // erst zeigen, was der Server hat, dann hier loeschen
+        if (kennung) await neuLadenRef.current(); // erst zeigen, was der Server hat, dann hier loeschen (auch ein Nein)
         speichere(wartende().filter((x) => !gleich(x, w)));
       }
     } finally {
@@ -265,6 +271,13 @@ export function useReviews(): Reviews {
   neuLadenRef.current = neuLaden;
 
   useEffect(() => {
+    // clawd #7505: was der Server frueher abwies (z. B. Karte schon herausgenommen), einmal je Start neu versuchen;
+    // er nimmt Nein und Anmerkung inzwischen auch zu herausgenommenen Karten an. Ein zweites Nein bleibt sichtbar liegen.
+    const alt = wartende();
+    if (alt.some((w) => w.abgewiesen && !w.erneut)) speichere(alt.map((w) => (w.abgewiesen && !w.erneut ? { ...w, abgewiesen: false, erneut: true } : w)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
     const abrufen = () => {
       if (document.visibilityState !== "hidden") void neuLaden();
     };
@@ -289,7 +302,13 @@ export function useReviews(): Reviews {
         await client.reviewAntwort({ karte, fassung: extra.fassung, aktion, medium_geladen: extra.medium_geladen === true, grund: extra.grund ?? "", durch_zeit });
       } catch (e) {
         void neuLaden(); // vielleicht ist die Karte inzwischen anders entschieden
-        throw e;
+        // clawd #7505: ein Nein geht nie verloren. Ohne Netz oder bei Serverfehler bleibt es hier und geht von selbst raus.
+        if (aktion !== "nein" || /HTTP (400|422)/.test(meldung(e))) throw e;
+        const kennung = `nein-${geraeteKennung()}-${Date.now().toString(36)}`;
+        speichere([...wartende(), { karte, fassung: extra.fassung, grund: extra.grund ?? "", kennung, verfasst: new Date().toISOString(), nein: true }]);
+        setzeGehalten(karte, true);
+        void nachsenden();
+        return false;
       }
       if (aktion !== "ja" && aktion !== "nein" && aktion !== "zurueck") return;
       // Nein angetippt, waehrend das Zeit-Ja unterwegs war: der Server hat es aufgehoben oder abgelehnt.
@@ -301,7 +320,7 @@ export function useReviews(): Reviews {
       setzeGehalten(karte, aktion === "zurueck"); // entschieden ist entschieden, zurueckgeholt bleibt angehalten
       if (aktion === "zurueck") void neuLaden();
     },
-    [client, neuLaden, setzeGehalten],
+    [client, neuLaden, setzeGehalten, speichere, nachsenden],
   );
 
   const jeKarte = Object.fromEntries(liste.karten.flatMap((k) => (medien[schluessel(k)] ? [[k.id, medien[schluessel(k)]]] : [])));

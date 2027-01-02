@@ -295,8 +295,8 @@ function Karte({ karte, reviews, auto, vorne, tonWunsch, spricht, startEingabe, 
     setSendet(true);
     setFehler("");
     try {
-      await reviews.antworten(karte.id, aktion, { fassung, grund: aktion === "nein" ? mitSeite((grundText ?? grund).trim()) : "", medium_geladen: geladen, durch_zeit });
-      if (!durch_zeit) onGespeichert("Dein Feedback ist gespeichert");
+      const angekommen = await reviews.antworten(karte.id, aktion, { fassung, grund: aktion === "nein" ? mitSeite((grundText ?? grund).trim()) : "", medium_geladen: geladen, durch_zeit });
+      if (!durch_zeit) onGespeichert(angekommen === false ? "Noch nicht angekommen, die App sendet es von selbst nach" : "Dein Feedback ist gespeichert");
       if (durch_zeit) auto.zeitJa();
       else {
         auto.getippt();
