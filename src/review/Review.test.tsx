@@ -390,23 +390,94 @@ describe("Eigener Knopf (G2) und Ton (G9)", () => {
     expect(modus().textContent).toContain("Text zu Beitrag Eins");
   });
 
-  it("Ton nur per Tipp und ueber WebAudio: das Video bleibt stumm (kein Audiofokus)", async () => {
-    const start = vi.fn(), zu = vi.fn(), kontexte = vi.fn();
+  /** Nachgestellter Ton; zustand "suspended": der Browser gibt ihn ohne Tipp nicht frei. */
+  function tonAttrappe(zustand = "running") {
+    const t = { start: vi.fn(), stop: vi.fn(), zu: vi.fn(), zustand, dauer: 60 };
     vi.stubGlobal("AudioContext", class {
-      constructor() { kontexte(); }
+      get state() { return t.zustand; }
+      resume = () => new Promise(() => {});
       destination = {};
-      decodeAudioData = async () => ({ duration: 10 });
-      createBufferSource = () => ({ connect: () => {}, start, stop: () => {}, loop: false, buffer: null });
-      close = async () => zu();
+      decodeAudioData = async () => ({ duration: t.dauer });
+      createBufferSource = () => ({ connect: () => {}, start: t.start, stop: t.stop, buffer: null });
+      close = async () => t.zu();
     });
-    server.karten = [karte("k3", "Video Drei", "video")];
+    const echt = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (u: string, i?: RequestInit) => (String(u).startsWith("blob:") ? ({ arrayBuffer: async () => new ArrayBuffer(8) } as never) : echt(u, i))));
+    return t;
+  }
+  const film = () => modus().querySelector("video")!;
+  const spielen = vi.fn(async function (this: HTMLMediaElement) { fireEvent.play(this); });
+  const knopf = (name: string) => within(modus()).getByRole("button", { name }) as HTMLButtonElement;
+  async function oeffneFilm() {
+    spielen.mockClear();
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(spielen);
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(function (this: HTMLMediaElement) { fireEvent.pause(this); });
     render(<Root />);
     await oeffne();
-    expect(kontexte).not.toHaveBeenCalled();
-    fireEvent.click(within(modus()).getByRole("button", { name: "Ton an" }));
-    await waitFor(() => expect(start).toHaveBeenCalled());
-    expect(modus().querySelector("video")!.muted).toBe(true);
-    fireEvent.click(within(modus()).getByRole("button", { name: "Schließen" }));
-    expect(zu).toHaveBeenCalled();
+    await waitFor(film);
+    fireEvent.loadedMetadata(film());
+  }
+
+  it("Video laeuft ohne Tipp mit Ton (WebAudio); das Element bleibt stumm (kein Audiofokus)", async () => {
+    const t = tonAttrappe();
+    server.karten = [karte("k3", "Video Drei", "video")];
+    await oeffneFilm();
+    await waitFor(() => expect(t.start).toHaveBeenCalledWith(0, 0));
+    expect(film().muted).toBe(true);
+    expect(film().loop).toBe(false);
+    fireEvent.click(knopf("Schließen"));
+    expect(t.stop).toHaveBeenCalled();
+    expect(t.zu).toHaveBeenCalled();
+  });
+
+  it("Von vorn, zehn Sekunden zurueck, Pause und Weiter steuern Bild und Ton zusammen", async () => {
+    const t = tonAttrappe();
+    server.karten = [karte("k3", "Video Drei", "video")];
+    await oeffneFilm();
+    await waitFor(() => expect(t.start).toHaveBeenCalledTimes(1));
+    film().currentTime = 25;
+    fireEvent.click(knopf("10 Sekunden zurück"));
+    await waitFor(() => expect(t.start).toHaveBeenLastCalledWith(0, 15));
+    fireEvent.click(knopf("Pause"));
+    expect(t.stop).toHaveBeenCalledTimes(2);
+    fireEvent.click(knopf("Weiter"));
+    await waitFor(() => expect(t.start).toHaveBeenCalledTimes(3));
+    expect(t.start).toHaveBeenLastCalledWith(0, 15);
+    fireEvent.click(knopf("⟲ Von vorn"));
+    await waitFor(() => expect(t.start).toHaveBeenLastCalledWith(0, 0));
+    expect(film().currentTime).toBe(0);
+    expect(server.posts).toEqual([]);
+  });
+
+  it("naechste Karte: der alte Ton endet, der neue beginnt von selbst; abgestellt bleibt er aus", async () => {
+    const t = tonAttrappe();
+    server.karten = [karte("k1", "Video Eins", "video"), karte("k2", "Video Zwei", "video"), karte("k3", "Video Drei", "video")];
+    await oeffneFilm();
+    await waitFor(() => expect(t.start).toHaveBeenCalledTimes(1));
+    fireEvent.click(knopf("Nächste Karte"));
+    expect(t.stop).toHaveBeenCalledTimes(1);
+    await waitFor(film);
+    fireEvent.loadedMetadata(film());
+    await waitFor(() => expect(t.start).toHaveBeenCalledTimes(2));
+    fireEvent.click(knopf("Ton aus"));
+    fireEvent.click(knopf("Nächste Karte"));
+    await waitFor(film);
+    const vorher = spielen.mock.calls.length;
+    fireEvent.loadedMetadata(film());
+    await waitFor(() => expect(spielen.mock.calls.length).toBeGreaterThan(vorher));
+    expect(t.start).toHaveBeenCalledTimes(2);
+    expect(knopf("Ton an")).toBeTruthy();
+  });
+
+  it("gibt der Browser den Ton nicht frei, laeuft das Bild stumm und der grosse Knopf holt ihn", async () => {
+    const t = tonAttrappe("suspended");
+    server.karten = [karte("k3", "Video Drei", "video")];
+    await oeffneFilm();
+    await waitFor(() => expect(knopf("Ton an").dataset.blockiert).toBe("true"));
+    expect(spielen).toHaveBeenCalled();
+    expect(t.start).not.toHaveBeenCalled();
+    t.zustand = "running";
+    fireEvent.click(knopf("Ton an"));
+    await waitFor(() => expect(t.start).toHaveBeenCalledWith(0, 0));
   });
 });

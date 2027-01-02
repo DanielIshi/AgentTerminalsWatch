@@ -3,7 +3,7 @@
  * Seite, Vollbild. Ja, Nein (Grund freiwillig), Spaeter; danach kommt die naechste. Nur mit
  * eingeschaltetem Auto-Review zaehlen zehn Sekunden ohne Nein als Ja, sichtbar heruntergezaehlt
  * und nur bei Karten, die das duerfen. Nein oder Kommentar haelt an; ein neuer Entwurf zeigt
- * vorher/nachher. Kein Mikrofon, Videos stumm, Ton nur per Tipp.
+ * vorher/nachher. Kein Mikrofon; Videos laufen beim Oeffnen sofort mit Ton (useTon).
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Capacitor } from "@capacitor/core";
@@ -22,6 +22,7 @@ import type { Aktion, ReviewKarte, Reviews } from "./useReviews";
 export const SPERRE_MS = 600;
 /** So lange nach einem Kartenwechsel kann ein Nein noch der vorigen Karte gelten. */
 export const NACH_WECHSEL_MS = 1_500;
+const ZURUECK_S = 10;
 
 export interface ReviewModusProps {
   reviews: Reviews;
@@ -60,6 +61,7 @@ export default function ReviewModus({ reviews, startId, auto, spricht = false, o
   // Wer wischt, liest: bis zur naechsten Antwort laeuft kein Countdown.
   const [geblaettert, setGeblaettert] = useState(false);
   const [, neuZeigen] = useState(0);
+  const tonWunsch = useRef(true);
 
   // Die gezeigte Karte bleibt, solange sie offen ist: was zurueckkehrt, wartet dahinter.
   const frei = (s: string) => offen.has(s) && !spaeter.includes(s);
@@ -161,6 +163,8 @@ export default function ReviewModus({ reviews, startId, auto, spricht = false, o
           reviews={reviews}
           auto={auto}
           vorne={vorne}
+          tonWunsch={tonWunsch}
+          spricht={spricht}
           startEingabe={fest?.nein ? "nein" : null}
           pausiert={!!rueckfrage || spricht || !!gross || geblaettert}
           geblaettert={geblaettert}
@@ -199,6 +203,8 @@ interface KartenProps {
   reviews: Reviews;
   auto: AutoReview;
   vorne: boolean;
+  tonWunsch: { current: boolean };
+  spricht: boolean;
   startEingabe: "nein" | null;
   pausiert: boolean;
   geblaettert: boolean;
@@ -211,7 +217,7 @@ interface KartenProps {
 
 const uhrzeit = (iso: string) => new Date(iso).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
 
-function Karte({ karte, reviews, auto, vorne, startEingabe, pausiert, geblaettert, onEntschieden, meintVorige, onTippt, onAbgelehnt, onSpaeter }: KartenProps) {
+function Karte({ karte, reviews, auto, vorne, tonWunsch, spricht, startEingabe, pausiert, geblaettert, onEntschieden, meintVorige, onTippt, onAbgelehnt, onSpaeter }: KartenProps) {
   const medium = reviews.material(karte);
   const fassung = karte.fassung ?? 1;
   const url = medium && "url" in medium ? medium.url : undefined;
@@ -238,7 +244,12 @@ function Karte({ karte, reviews, auto, vorne, startEingabe, pausiert, geblaetter
   const [fehler, setFehler] = useState("");
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const video = useCallback(() => videoRef.current, []);
-  const ton = useTon(karte.medium === "video" ? url : undefined, video);
+  const [spielt, setSpielt] = useState(false);
+  const ton = useTon(karte.medium === "video" ? url : undefined, video, tonWunsch);
+  const { halte, spiele } = ton;
+  useEffect(() => {
+    if (spricht) halte(); // die App liest vor oder nimmt auf
+  }, [spricht, halte]);
 
   useEffect(() => {
     const t = window.setTimeout(() => setBereit(true), SPERRE_MS);
@@ -250,7 +261,6 @@ function Karte({ karte, reviews, auto, vorne, startEingabe, pausiert, geblaetter
     if (!v) return;
     v.defaultMuted = true;
     v.muted = true;
-    void v.play()?.catch(() => undefined); // ohne Autoplay bleibt das Standbild, ein Tipp startet
   }, []);
 
   const antworte = async (aktion: Aktion, durch_zeit = false) => {
@@ -281,7 +291,7 @@ function Karte({ karte, reviews, auto, vorne, startEingabe, pausiert, geblaetter
   const gesehen = geladen && (karte.medium !== "video" || clipZuEnde);
   // Laeuft der Ton der Karte oder spricht die App selbst, steht der Countdown. Ob Daniel
   // spricht, erkennt sie nicht: im Review-Modus ruht das Mikrofon.
-  const moeglich = auto.an && darfZeit && !reviews.gestoppt && !ladeFehler && !fehler && !ton.an && !pausiert;
+  const moeglich = auto.an && darfZeit && !reviews.gestoppt && !ladeFehler && !fehler && !ton.klingt && !pausiert;
   const rest = useCountdown(moeglich && gesehen && vorne && !sendet, () => void antworte("ja", true));
 
   /** Nein und Kommentar halten die Karte sofort an, auch innerhalb der Doppeltipp-Sperre. */
@@ -313,19 +323,14 @@ function Karte({ karte, reviews, auto, vorne, startEingabe, pausiert, geblaetter
       ref={stumm}
       src={url}
       muted
-      loop={!auto.an}
       playsInline
       preload="auto"
       onLoadedData={() => setGeladen(true)}
       onError={() => setKaputt(true)}
-      onPlay={() => setClipZuEnde(false)}
-      onEnded={() => setClipZuEnde(true)}
-      onClick={(e) => {
-        if (e.currentTarget.paused) return void e.currentTarget.play()?.catch(() => undefined);
-        if (!ton.an) return ton.umschalten(); // erster Tipp: Ton; der naechste: Pause
-        e.currentTarget.pause();
-        ton.aus();
-      }}
+      onPlay={() => { setClipZuEnde(false); setSpielt(true); }}
+      onPause={() => setSpielt(false)}
+      onEnded={() => { setClipZuEnde(true); setSpielt(false); }}
+      onClick={() => (spielt ? halte() : void spiele())}
     />
   ) : (
     <img src={url} alt="Bild zum Beitrag" onLoad={() => setGeladen(true)} onError={() => setKaputt(true)} />
@@ -343,9 +348,14 @@ function Karte({ karte, reviews, auto, vorne, startEingabe, pausiert, geblaetter
         <div className="rm-medium">{inhalt}</div>
       )}
       {karte.medium === "video" && url && (
-        <button type="button" className="rm-ton" onClick={ton.umschalten}>{ton.an ? "Ton aus" : "Ton an"}</button>
+        <div className="rm-player" role="group" aria-label="Wiedergabe">
+          <button type="button" onClick={() => void spiele(0)}>⟲ Von vorn</button>
+          <button type="button" aria-label="10 Sekunden zurück" onClick={() => void spiele(Math.max(0, (videoRef.current?.currentTime ?? 0) - ZURUECK_S))}>−10 s</button>
+          <button type="button" onClick={() => (spielt ? halte() : void spiele())}>{spielt ? "Pause" : "Weiter"}</button>
+          <button type="button" data-blockiert={ton.lage === "blockiert" || undefined} onClick={ton.umschalten}>{ton.lage === "an" || ton.lage === "laedt" ? "Ton aus" : "Ton an"}</button>
+        </div>
       )}
-      {ton.fehler && <div className="rm-fehler">{ton.fehler}</div>}
+      {ton.lage === "fehler" && <div className="rm-fehler">Ton nicht abspielbar</div>}
       {!karte.vorher && <div className="rm-text">{karte.text}</div>}
       {reviews.gestoppt && <div className="rm-fehler">Gestoppt: Ja zählt zurzeit nicht.</div>}
       {fehler && <div className="rm-fehler" role="alert">{fehler}</div>}
@@ -377,7 +387,7 @@ function Karte({ karte, reviews, auto, vorne, startEingabe, pausiert, geblaetter
             value={eingabe === "nein" ? grund : notiz}
             onChange={(e) => (eingabe === "nein" ? setGrund : schreibeNotiz)(e.target.value)}
           />
-          <Diktat erkenne={reviews.erkenne} onText={eingabe === "nein" ? (t) => setGrund((g) => `${g} ${t}`.trim().slice(0, 2000)) : diktiert} />
+          <Diktat erkenne={reviews.erkenne} onAufnahme={halte} onText={eingabe === "nein" ? (t) => setGrund((g) => `${g} ${t}`.trim().slice(0, 2000)) : diktiert} />
           <div className="rm-knoepfe">
             <button type="button" onClick={schliesseEingabe}>Zurück</button>
             {eingabe === "nein" ? (

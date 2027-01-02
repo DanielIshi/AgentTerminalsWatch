@@ -49,7 +49,9 @@
 .rv-rueck button, .rm .rv-rueck button { flex: none; min-height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid #3fbfae; background: transparent; color: inherit; }
 .rm .rm-auto[aria-pressed="true"] { background: #6ea8fe; border-color: #6ea8fe; color: #08121f; }
 .rm-test { align-self: center; }
-.rm .rm-ton { align-self: center; min-height: 36px; }
+.rm-player { flex: none; display: flex; flex-wrap: wrap; gap: 6px; }
+.rm .rm-player button { flex: 1 1 0; min-width: max-content; min-height: 48px; padding: 0 6px; font-size: 14px; white-space: nowrap; }
+.rm .rm-player button[data-blockiert] { order: -1; flex-basis: 100%; min-height: 60px; font-size: 20px; background: #f0b45c; border-color: #f0b45c; color: #08121f; }
 .rm-nur { text-align: center; color: #f0b45c; font-weight: 700; font-size: 14px; }
 .rm-countdown { display: flex; flex-direction: column; gap: 4px; text-align: center; color: #6ea8fe; font-weight: 700; }
 .rm-countdown i { display: block; height: 8px; border-radius: 4px; background: #6ea8fe; align-self: flex-start; }
