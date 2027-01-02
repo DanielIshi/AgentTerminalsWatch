@@ -20,7 +20,7 @@ export interface ReviewKarte {
   id: string;
   /** "text": viele Seiten zum Lesen und Vorlesen (Textseiten). */
   medium: "bild" | "video" | "text";
-  status: "offen" | "ja" | "nein";
+  status: "offen" | "ja" | "nein" | "angemerkt"; // angemerkt: wartet auf neue Fassung (clawd #7532)
   art: string;
   ziel: string;
   wann: string;

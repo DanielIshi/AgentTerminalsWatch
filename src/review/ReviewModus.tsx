@@ -377,7 +377,7 @@ function Karte({ karte, reviews, auto, vorne, tonWunsch, spricht, startEingabe, 
       </div>
       {istText ? (
         <>
-          {karte.vorher && <div className="rm-grund-alt">Neue Fassung nach: {karte.vorher.grund}</div>}
+          {karte.vorher && <div className="rm-grund-alt">Neu: das haben wir nach deiner Anmerkung geändert. Deine Anmerkung: {karte.vorher.grund}</div>}
           {inhalt}
         </>
       ) : karte.vorher ? (

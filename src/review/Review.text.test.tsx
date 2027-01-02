@@ -179,7 +179,7 @@ describe("Textkarte", () => {
   it("neue Fassung zeigt den Grund, unlesbarer Text sperrt Ja", async () => {
     zeige({ ...KARTE, fassung: 2, vorher: { text: "a", grund: "Seite 2: kürzer", medium: "text" } });
     await ruhe();
-    expect(screen.getByText("Neue Fassung nach: Seite 2: kürzer")).toBeTruthy();
+    expect(screen.getByText("Neu: das haben wir nach deiner Anmerkung geändert. Deine Anmerkung: Seite 2: kürzer")).toBeTruthy();
     cleanup();
     vi.stubGlobal("fetch", vi.fn(async () => ({ json: async () => ({}) })));
     zeige();
