@@ -198,7 +198,7 @@ export function useReviews(): Reviews {
   );
   const erkenne = useCallback(async (ton: Blob) => (await client.stt(ton)).text, [client]);
   const lies = useCallback(async (text: string) => {
-    const t = await client.tts(text);
+    const t = await client.tts(text, true);
     return await new Response(base64ToBlob(t.audio_b64, t.audio_mime)).arrayBuffer();
   }, [client]);
   const vordergrund = useCallback(

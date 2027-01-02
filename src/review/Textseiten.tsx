@@ -53,7 +53,7 @@ export default function Textseiten({ url, lies, tonWunsch, anhalten, onSeite, on
         <button type="button" onClick={() => (laeuft ? halte() : weiter())}>{laeuft ? "Pause" : "Weiter"}</button>
         <button type="button" data-blockiert={lage === "blockiert" || undefined} onClick={umschalten}>{lage === "an" || lage === "laedt" ? "Ton aus" : "Ton an"}</button>
       </div>
-      {lage === "fehler" && <div className="rm-fehler">Vorlesen nicht möglich. „Weiter“ versucht es noch einmal.</div>}
+      {lage === "fehler" && <div className="rm-fehler">Vorlesen gerade nicht möglich. Mit ▼ selbst weiterlesen, „Weiter“ versucht es noch einmal.</div>}
     </div>
   );
 }

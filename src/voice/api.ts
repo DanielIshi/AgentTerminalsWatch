@@ -194,8 +194,9 @@ export function createSpracheClient(
   }
 
   /** Stufe 3: Antworttext -> Audio (base64, damit die Wiedergabe wie beim Rundlauf laeuft). */
-  async function tts(text: string): Promise<{ audio_b64: string; audio_mime: string; dauer_tts_s?: number }> {
-    const r = await postRetry("/api/tts", JSON.stringify({ text }), "application/json");
+  /** intern: Der Text geht nur an die eigene Stimme, nie an einen fremden Dienst. */
+  async function tts(text: string, intern = false): Promise<{ audio_b64: string; audio_mime: string; dauer_tts_s?: number }> {
+    const r = await postRetry("/api/tts", JSON.stringify(intern ? { text, intern } : { text }), "application/json");
     const bytes = new Uint8Array(await r.arrayBuffer());
     let bin = "";
     for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
