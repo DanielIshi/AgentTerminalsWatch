@@ -14,7 +14,8 @@ export const TAKT_MS = 10_000;
 export const VIDEO_MAX_MS = 185_000;
 
 /** Standbild fuer den Streifen; abgespielt wird nur im Hintergrund. */
-function Standbild({ medium, video }: { medium?: Medium; video: boolean }) {
+function Standbild({ medium, video, text }: { medium?: Medium; video: boolean; text: boolean }) {
+  if (text) return <span className="rv-leer" aria-hidden="true">¶</span>;
   if (!medium || !("url" in medium)) return <span className="rv-leer" aria-hidden="true">{video ? "▶" : "…"}</span>;
   return video ? (
     <video src={`${medium.url}#t=0.1`} muted playsInline preload="auto" tabIndex={-1} aria-hidden="true" />
@@ -66,7 +67,7 @@ export default function ReviewVorschau({ reviews, onOeffnen }: { reviews: Review
               onError={() => setKaputt(karte.id)}
             />
           ) : (
-            <Standbild medium={medium} video={karte.medium === "video"} />
+            <Standbild medium={medium} video={karte.medium === "video"} text={karte.medium === "text"} />
           )}
         </div>
       )}
@@ -75,7 +76,7 @@ export default function ReviewVorschau({ reviews, onOeffnen }: { reviews: Review
         {karte && (
           <button type="button" className="rv-streifen" onClick={() => onOeffnen(karte.id)} aria-label={`${zahl}, ansehen`}>
             <span className="rv-bild" key={karte.id}>
-              <Standbild medium={medien[karte.id]} video={karte.medium === "video"} />
+              <Standbild medium={medien[karte.id]} video={karte.medium === "video"} text={karte.medium === "text"} />
             </span>
             <span className="rv-info">
               <b>{zahl}</b>

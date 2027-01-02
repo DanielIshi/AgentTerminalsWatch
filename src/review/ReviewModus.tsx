@@ -11,6 +11,7 @@ import { App as CapApp } from "@capacitor/app";
 import Rueckholen from "./Rueckholen";
 import Vergleich from "./Vergleich";
 import Diktat from "./Diktat";
+import Textseiten from "./Textseiten";
 import { useWischen } from "./useWischen";
 import type { AutoReview } from "./useAutoReview";
 import { COUNTDOWN_MS, useCountdown, useVordergrund } from "./useCountdown";
@@ -153,6 +154,7 @@ export default function ReviewModus({ reviews, startId, auto, spricht = false, o
       {karte ? (
         <div
           className="rm-karte"
+          data-text={karte.medium === "text" || undefined}
           {...wisch.handlers}
           style={{ transform: wisch.zieht ? `translateX(${wisch.versatz}px)` : "", transition: wisch.zieht ? "none" : "transform .18s ease-out" }}
           onClick={(e) => e.target instanceof HTMLImageElement && setGross(e.target.src)}
@@ -247,6 +249,9 @@ function Karte({ karte, reviews, auto, vorne, tonWunsch, spricht, startEingabe, 
   const [spielt, setSpielt] = useState(false);
   const ton = useTon(karte.medium === "video" ? url : undefined, video, tonWunsch);
   const { halte, spiele } = ton;
+  const istText = karte.medium === "text"; // geladen heisst dort: letzte Seite erreicht
+  const [seite, setSeite] = useState(0);
+  const mitSeite = (t: string) => (istText && seite && t && !/^Seite \d+:/.test(t) ? `Seite ${seite}: ${t}`.slice(0, 2000) : t);
   useEffect(() => {
     if (spricht) halte(); // die App liest vor oder nimmt auf
   }, [spricht, halte]);
@@ -267,7 +272,7 @@ function Karte({ karte, reviews, auto, vorne, tonWunsch, spricht, startEingabe, 
     setSendet(true);
     setFehler("");
     try {
-      await reviews.antworten(karte.id, aktion, { fassung, grund: aktion === "nein" ? grund.trim() : "", medium_geladen: geladen, durch_zeit });
+      await reviews.antworten(karte.id, aktion, { fassung, grund: aktion === "nein" ? mitSeite(grund.trim()) : "", medium_geladen: geladen, durch_zeit });
       if (durch_zeit) auto.zeitJa();
       else {
         auto.getippt();
@@ -308,16 +313,18 @@ function Karte({ karte, reviews, auto, vorne, tonWunsch, spricht, startEingabe, 
     onTippt(false);
   };
   const sendeNotiz = () => {
-    reviews.anmerken(karte.id, fassung, notiz.trim());
+    reviews.anmerken(karte.id, fassung, mitSeite(notiz.trim()));
     auto.getippt();
     schliesseEingabe();
   };
   const anmerkungen = reviews.anmerkungen(karte);
 
   const inhalt = ladeFehler ? (
-    <p className="rm-fehler">Bild oder Video nicht ladbar: {ladeFehler}</p>
+    <p className="rm-fehler">{istText ? "Text" : "Bild oder Video"} nicht ladbar: {ladeFehler}</p>
   ) : !url ? (
     <p>Lädt …</p>
+  ) : istText ? (
+    <Textseiten url={url} lies={reviews.lies} tonWunsch={tonWunsch} anhalten={spricht || eingabe !== null || pausiert && !geblaettert} onSeite={setSeite} onEndeErreicht={() => setGeladen(true)} onKaputt={() => setKaputt(true)} />
   ) : karte.medium === "video" ? (
     <video
       ref={stumm}
@@ -342,7 +349,12 @@ function Karte({ karte, reviews, auto, vorne, tonWunsch, spricht, startEingabe, 
         <strong>{karte.art}</strong>
         <span>{karte.ziel} · {karte.wann}</span>
       </div>
-      {karte.vorher ? (
+      {istText ? (
+        <>
+          {karte.vorher && <div className="rm-grund-alt">Neue Fassung nach: {karte.vorher.grund}</div>}
+          {inhalt}
+        </>
+      ) : karte.vorher ? (
         <Vergleich vorher={karte.vorher} material={reviews.material(karte, true)} text={karte.text} neu={inhalt} />
       ) : (
         <div className="rm-medium">{inhalt}</div>
@@ -356,7 +368,7 @@ function Karte({ karte, reviews, auto, vorne, tonWunsch, spricht, startEingabe, 
         </div>
       )}
       {ton.lage === "fehler" && <div className="rm-fehler">Ton nicht abspielbar</div>}
-      {!karte.vorher && <div className="rm-text">{karte.text}</div>}
+      {(istText || !karte.vorher) && <div className="rm-text">{karte.text}</div>}
       {reviews.gestoppt && <div className="rm-fehler">Gestoppt: Ja zählt zurzeit nicht.</div>}
       {fehler && <div className="rm-fehler" role="alert">{fehler}</div>}
       {anmerkungen.length > 0 && (
@@ -377,6 +389,7 @@ function Karte({ karte, reviews, auto, vorne, tonWunsch, spricht, startEingabe, 
           <i style={{ width: `${(rest / COUNTDOWN_MS) * 100}%` }} />
         </div>
       )}
+      {istText && !geladen && !ladeFehler && <div className="rm-nur">Noch nicht ganz gelesen: Ja erst auf der letzten Seite</div>}
       {eingabe ? (
         <div className="rm-grund">
           <textarea

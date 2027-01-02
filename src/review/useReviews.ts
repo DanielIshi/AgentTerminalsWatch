@@ -8,13 +8,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Preferences } from "@capacitor/preferences";
 import { createSpracheClient, type SpracheConfig } from "../voice/api";
 import { loadSettings } from "../voice/settings";
+import { base64ToBlob } from "../voice/recorder";
 import { APP_COMMIT } from "../buildInfo";
 
 export const ABRUF_MS = 30_000;
 
 export interface ReviewKarte {
   id: string;
-  medium: "bild" | "video";
+  /** "text": viele Seiten zum Lesen und Vorlesen (Textseiten). */
+  medium: "bild" | "video" | "text";
   status: "offen" | "ja" | "nein";
   art: string;
   ziel: string;
@@ -27,7 +29,7 @@ export interface ReviewKarte {
   rueckholbar?: boolean;
   /** Ab 2: neu vorgelegter Entwurf derselben Karte, dann mit vorher. */
   fassung?: number;
-  vorher?: { text: string; grund: string; medium: "bild" | "video" };
+  vorher?: { text: string; grund: string; medium: ReviewKarte["medium"] };
 }
 interface ReviewListe {
   test: boolean;
@@ -60,6 +62,8 @@ export interface Reviews {
   anmerkungen(karte: ReviewKarte): Anmerkung[];
   /** Diktat ueber den Sprachweg der App (POST /api/stt). */
   erkenne(ton: Blob): Promise<string>;
+  /** Vorlesen ueber den Sprachweg der App (POST /api/tts). */
+  lies(text: string): Promise<ArrayBuffer>;
   /** Der Server weiss es schon; nur auf diesem Geraet merken. */
   merkeGehalten(karte: string): void;
   vordergrund(karte: string | null, fassung?: number): Promise<Lage>;
@@ -193,6 +197,10 @@ export function useReviews(): Reviews {
     [nachsenden, setzeGehalten, speichere],
   );
   const erkenne = useCallback(async (ton: Blob) => (await client.stt(ton)).text, [client]);
+  const lies = useCallback(async (text: string) => {
+    const t = await client.tts(text);
+    return await new Response(base64ToBlob(t.audio_b64, t.audio_mime)).arrayBuffer();
+  }, [client]);
   const vordergrund = useCallback(
     (karte: string | null, fassung = 1) => client.reviewVordergrund<Lage>({ karte, fassung, geraet: geraeteKennung() }),
     [client],
@@ -299,6 +307,7 @@ export function useReviews(): Reviews {
     material: (k, vorher) => medien[schluessel(k) + (vorher ? ":vorher" : "")],
     anmerken,
     erkenne,
+    lies,
     anmerkungen: (k) => {
       const da = k.anmerkungen ?? [];
       const offen = wartend.filter((w) => w.karte === k.id && w.kennung && !da.some((a) => a.kennung === w.kennung));
