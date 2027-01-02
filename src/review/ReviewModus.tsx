@@ -41,6 +41,9 @@ interface Anzeige {
 /** Angeheftet, solange getippt wird; zurueckZu: die Karte, von der die Rueckfrage kam. */
 type Fest = Anzeige & { nein?: boolean; zurueckZu?: Anzeige };
 
+/** clawd #7501 (Daniel 02.01.2027): Nein ohne Tippen, Claude traegt den Grund aus dem Gespraech nach. */
+const GRUND_BEI_CLAUDE = "Grund bei Claude (Sprachmodus)";
+
 export default function ReviewModus({ reviews, startId, auto, spricht = false, onSchliessen }: ReviewModusProps) {
   // Reihenfolge dieses Durchgangs, beginnend bei der angetippten Karte; Neues haengt hinten an.
   // Gefuehrt je Fassung: ein neuer Entwurf draengt sich nicht vor die gezeigte Karte.
@@ -268,11 +271,11 @@ function Karte({ karte, reviews, auto, vorne, tonWunsch, spricht, startEingabe, 
     v.muted = true;
   }, []);
 
-  const antworte = async (aktion: Aktion, durch_zeit = false) => {
+  const antworte = async (aktion: Aktion, durch_zeit = false, grundText?: string) => {
     setSendet(true);
     setFehler("");
     try {
-      await reviews.antworten(karte.id, aktion, { fassung, grund: aktion === "nein" ? mitSeite(grund.trim()) : "", medium_geladen: geladen, durch_zeit });
+      await reviews.antworten(karte.id, aktion, { fassung, grund: aktion === "nein" ? mitSeite((grundText ?? grund).trim()) : "", medium_geladen: geladen, durch_zeit });
       if (durch_zeit) auto.zeitJa();
       else {
         auto.getippt();
@@ -347,7 +350,7 @@ function Karte({ karte, reviews, auto, vorne, tonWunsch, spricht, startEingabe, 
     <>
       <div className="rm-titel">
         <strong>{karte.art}</strong>
-        <span>{karte.ziel} · {karte.wann}</span>
+        <span>{karte.ziel} · {auto.an && darfZeit ? karte.wann.replace(/nach deinem Ja/g, "nach Freigabe") : karte.wann}</span>
       </div>
       {istText ? (
         <>
@@ -382,10 +385,16 @@ function Karte({ karte, reviews, auto, vorne, tonWunsch, spricht, startEingabe, 
         </ul>
       )}
       {auto.an && geblaettert && <div className="rm-nur">Durch Wischen angehalten.</div>}
-      {auto.an && !geblaettert && !darfZeit && <div className="rm-nur">{reviews.gehalten.has(karte.id) ? "Angehalten: nur noch ausdrückliches Ja" : "Nur ausdrückliches Ja"}</div>}
+      {auto.an && !geblaettert && !darfZeit && (
+        <div className="rm-nur" data-testid="karten-satz">
+          {reviews.gehalten.has(karte.id)
+            ? "Wartet auf dein Ja, weil du sie angehalten hast."
+            : `Wartet auf dein Ja, weil „${karte.art}“ nur mit Tipp freigegeben wird.`}
+        </div>
+      )}
       {moeglich && !eingabe && (
         <div className="rm-countdown" data-testid="countdown">
-          <span>{karte.medium === "video" && !clipZuEnde ? "Countdown nach dem Clip" : `Freigabe in ${Math.ceil(rest / 1000)} s`}</span>
+          <span>{karte.medium === "video" && !clipZuEnde ? "Geht nach dem Clip in 10 Sekunden von selbst durch" : `Geht in ${Math.ceil(rest / 1000)} Sekunden von selbst durch`}</span>
           <i style={{ width: `${(rest / COUNTDOWN_MS) * 100}%` }} />
         </div>
       )}
@@ -404,7 +413,10 @@ function Karte({ karte, reviews, auto, vorne, tonWunsch, spricht, startEingabe, 
           <div className="rm-knoepfe">
             <button type="button" onClick={schliesseEingabe}>Zurück</button>
             {eingabe === "nein" ? (
-              <button type="button" className="rm-nein" disabled={zu} onClick={() => void antworte("nein")}>Nein senden</button>
+              <>
+                <button type="button" disabled={zu} onClick={() => void antworte("nein", false, GRUND_BEI_CLAUDE)}>Grund habe ich Claude gesagt</button>
+                <button type="button" className="rm-nein" disabled={zu} onClick={() => void antworte("nein")}>Nein senden</button>
+              </>
             ) : (
               <button type="button" disabled={!notiz.trim()} onClick={sendeNotiz}>Anmerkung senden</button>
             )}

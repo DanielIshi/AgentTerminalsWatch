@@ -314,9 +314,30 @@ describe("Auto-Review (G4, G5)", () => {
     if (einstufung === undefined) delete (server.karten[0] as { einstufung?: string }).einstufung;
     await imModus();
     expect(within(modus()).queryByTestId("countdown")).toBeNull();
-    expect(modus().textContent).toContain("Nur ausdrückliches Ja");
+    // clawd #7501: ein eindeutiger Satz mit Grund, kein "nur ausdrueckliches Ja"
+    expect(within(modus()).getByTestId("karten-satz").textContent).toMatch(/^Wartet auf dein Ja, weil .+/);
+    expect(modus().textContent).not.toContain("ausdrückliches Ja");
     await warte(60_000);
     expect(server.posts).toEqual([]);
+  });
+
+  it("#7501: Zeit-Karte sagt genau einen Satz: geht in 10 Sekunden von selbst durch", async () => {
+    await imModus();
+    expect(within(modus()).getByTestId("countdown").textContent).toContain("Geht in 10 Sekunden von selbst durch");
+    expect(within(modus()).queryByTestId("karten-satz")).toBeNull();
+    expect(modus().textContent).not.toContain("nach deinem Ja");
+  });
+
+  it("#7501: Nein ohne Tippen: 'Grund habe ich Claude gesagt' sendet sofort ein Nein mit Vermerk", async () => {
+    await imModus({ auto: false });
+    await warte(2000); // Tipp-Sperre nach dem Oeffnen
+    fireEvent.click(within(modus()).getByRole("button", { name: "Nein" }));
+    await warte(50);
+    fireEvent.click(within(modus()).getByRole("button", { name: "Grund habe ich Claude gesagt" }));
+    await warte(200);
+    const nein = server.posts.filter((x) => x.aktion === "nein");
+    expect(nein.length).toBe(1);
+    expect(nein[0].grund).toContain("Grund bei Claude (Sprachmodus)");
   });
 
   it("Video: die 10 Sekunden beginnen erst nach dem Clip-Ende", async () => {

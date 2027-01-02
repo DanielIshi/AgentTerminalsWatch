@@ -153,7 +153,7 @@ describe("G7: Nein oder Kommentar haelt an", () => {
     await warte(60_000);
     expect(jas()).toEqual([]);
     expect(countdown()).toBeNull();
-    expect(modus().textContent).toContain("Angehalten");
+    expect(modus().textContent).toContain("weil du sie angehalten hast");
   });
 
   it("ein gesprochenes Nein raeumt die Karte weg, ohne Ja", async () => {
@@ -199,7 +199,7 @@ describe("G7: Nein oder Kommentar haelt an", () => {
     await warte(60_000);
     expect(jas()).toEqual([]);
     expect(countdown()).toBeNull();
-    expect(modus().textContent).toContain("Angehalten");
+    expect(modus().textContent).toContain("weil du sie angehalten hast");
   });
 });
 
