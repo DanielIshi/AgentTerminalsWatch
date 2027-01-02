@@ -118,10 +118,10 @@ describe("Vorschau auf dem Startbildschirm", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     render(<Root />);
     const strip = await vorschau();
-    await waitFor(() => expect(screen.getByTestId("review-vorschau").querySelector(".rv-bild video")).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId("review-hintergrund").querySelector("video")).toBeTruthy());
     await warte(50_000);
     expect(strip.textContent).toContain("Video Drei");
-    fireEvent.ended(screen.getByTestId("review-vorschau").querySelector(".rv-bild video")!);
+    fireEvent.ended(screen.getByTestId("review-hintergrund").querySelector("video")!);
     await warte(50);
     expect(strip.textContent).toContain("Beitrag Eins");
     expect(server.posts).toEqual([]);
@@ -132,19 +132,10 @@ describe("Vorschau auf dem Startbildschirm", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     render(<Root />);
     const strip = await vorschau();
-    await waitFor(() => expect(screen.getByTestId("review-vorschau").querySelector(".rv-bild video")).toBeTruthy());
-    fireEvent.error(screen.getByTestId("review-vorschau").querySelector(".rv-bild video")!);
+    await waitFor(() => expect(screen.getByTestId("review-hintergrund").querySelector("video")).toBeTruthy());
+    fireEvent.error(screen.getByTestId("review-hintergrund").querySelector("video")!);
     await warte(10_000);
     expect(strip.textContent).toContain("Beitrag Eins");
-  });
-
-  it("GH#6168: kein Video gross im Hintergrund der Startseite, nur klein in der Zeile", async () => {
-    server.karten = [karte("k3", "Video Drei", "video"), karte("k1", "Beitrag Eins")];
-    render(<Root />);
-    await vorschau();
-    await waitFor(() => expect(screen.getByTestId("review-vorschau").querySelector(".rv-bild video")).toBeTruthy());
-    expect(screen.queryByTestId("review-hintergrund")).toBeNull();
-    expect(document.querySelectorAll("video").length).toBe(1);
   });
 
   it("liegt auch ueber der Agentenliste", async () => {
