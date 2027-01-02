@@ -52,15 +52,10 @@ export default function ReviewVorschau({ reviews, onOeffnen }: { reviews: Review
 
   return (
     <>
-      <div className="rv-leiste" data-testid="review-vorschau">
-        <Rueckholen reviews={reviews} />
-        {karte && (
-          <button type="button" className="rv-streifen" onClick={() => onOeffnen(karte.id)} aria-label={`${zahl}, ansehen`}>
-            <span className="rv-bild" key={karte.id}>
-              {/* clawd GH#6168 (Daniel 02.01.2027): das Video laeuft nur noch klein hier, nicht mehr gross
-                  im Hintergrund der Startseite (sein Text lag ueber der Bedienung). */}
-              {spielt ? (
-                <video
+      {karte && (
+        <div className="rv-hg" data-testid="review-hintergrund" aria-hidden="true" key={karte.id}>
+          {spielt ? (
+            <video
               ref={starte}
               data-karte={karte.id}
               src={url}
@@ -71,9 +66,17 @@ export default function ReviewVorschau({ reviews, onOeffnen }: { reviews: Review
               onEnded={() => rotiert && setTakt((t) => t + 1)}
               onError={() => setKaputt(karte.id)}
             />
-              ) : (
-                <Standbild medium={medien[karte.id]} video={karte.medium === "video"} text={karte.medium === "text"} />
-              )}
+          ) : (
+            <Standbild medium={medium} video={karte.medium === "video"} text={karte.medium === "text"} />
+          )}
+        </div>
+      )}
+      <div className="rv-leiste" data-testid="review-vorschau">
+        <Rueckholen reviews={reviews} />
+        {karte && (
+          <button type="button" className="rv-streifen" onClick={() => onOeffnen(karte.id)} aria-label={`${zahl}, ansehen`}>
+            <span className="rv-bild" key={karte.id}>
+              <Standbild medium={medien[karte.id]} video={karte.medium === "video"} text={karte.medium === "text"} />
             </span>
             <span className="rv-info">
               <b>{zahl}</b>
