@@ -1706,6 +1706,10 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
             {settings.user && settings.password && (
               <button className="vs-btn sec" onClick={() => { setShowSettings(false); setError(""); }}>Zurück</button>
             )}
+            {/* clawd GH#6168: Abmelden loescht das 90-Tage-Cookie der Web-Anmeldung (nur im Browser). */}
+            {location.hostname.endsWith("agentic-movers.com") && (
+              <a className="vs-btn sec" href="/atw-abmelden">Abmelden (dieses Gerät)</a>
+            )}
           </div>
         </div>
       </div>

@@ -119,19 +119,45 @@ export function createSpracheClient(
     return teile.length ? `${url}${url.includes("?") ? "&" : "?"}${teile.join("&")}` : url;
   };
   let token: string | null = null;
+  /** clawd GH#6168: zuletzt abgelehnte Zugangsdaten -- nicht in Schleife wiederholen (169x in 11 min gemessen). */
+  let abgelehnt: string | null = null;
+
+  /** clawd GH#6168: Im Browser auf derselben Adresse beweist die bestandene Web-Anmeldung (Caddy) den Nutzer. */
+  async function webToken(base: string): Promise<string | null> {
+    if (typeof location === "undefined" || !base.startsWith(location.origin)) return null;
+    try {
+      const w = await fetchFn(tag(`${base}/api/auth/web`), { method: "POST" });
+      if (!w.ok) return null;
+      const j = await w.json();
+      return typeof j?.token === "string" ? j.token : null;
+    } catch {
+      return null;
+    }
+  }
 
   async function login(): Promise<string> {
     const cfg = getConfig();
+    const base = normalizeBaseUrl(cfg.baseUrl);
+    const web = await webToken(base);
+    if (web) {
+      token = web;
+      return token;
+    }
     if (!cfg.user || !cfg.password) {
       throw new SpracheError("Zugangsdaten fehlen — bitte in den Einstellungen eintragen");
     }
-    const base = normalizeBaseUrl(cfg.baseUrl);
+    const schluessel = `${cfg.user}\u0000${cfg.password}`;
+    if (abgelehnt === schluessel) throw new SpracheError("Anmeldung abgelehnt: Benutzer oder Passwort falsch", 401);
     const r = await fetchFn(tag(`${base}/api/auth/login`), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ user: cfg.user, password: cfg.password }),
     });
-    if (r.status === 401) throw new SpracheError("Anmeldung abgelehnt: Benutzer oder Passwort falsch", 401);
+    if (r.status === 401) {
+      abgelehnt = schluessel;
+      throw new SpracheError("Anmeldung abgelehnt: Benutzer oder Passwort falsch", 401);
+    }
+    abgelehnt = null;
     if (!r.ok) throw new SpracheError(`Anmeldung fehlgeschlagen (${r.status}): ${await detail(r)}`, r.status);
     const j = await r.json();
     if (!j?.token) throw new SpracheError("Server lieferte kein Token — Sprachdienst veraltet?");
