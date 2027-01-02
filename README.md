@@ -32,6 +32,8 @@ Geld, Zugaenge, Loeschen und Nachrichten an Dritte sind davon nicht beruehrt.
 Testrechner: `ATW_TEST_HOST=claude@100.83.124.107` (dell-7740).
 
 - Web: `/var/www/agentic-movers/apps/atw/` (= `dashboard.agentic-movers.com/atw/`, hinter Login).
+- Fernseher (GH#6159): dieselbe Web-Adresse mit `#fernseher` zeigt nur die Review-Karten im Vollbild, mit Pfeiltasten und OK.
+  Nur ansehen, gleiche Anmeldung, kein Mikrofon.
 - OTA (selbst gehostet, kein Cloud-Dienst): `https://apps.agentic-movers.com/atw-live/version.json` + `bundle-<commit>.zip`,
   SHA-256 im Manifest, Rollback ueber `notifyAppReady`, Aktivierung nur ausserhalb eines laufenden Gespraechs.
 - APK: wird auf gpu-server-1 gebaut (`scripts/build_apk_remote.sh`), `versionName` = `1.x-<commit>`.

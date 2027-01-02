@@ -1,0 +1,30 @@
+/* Fernseher-Ansicht (clawd GH#6159): Masse in vh, damit 720p und 4K gleich gross wirken. Aus 3 m lesbar ab ca. 3.3vh. */
+.tv { position: fixed; inset: 0; box-sizing: border-box; display: flex; flex-direction: column; gap: 2vh; padding: 3vh 3vw; background: #0b121a; color: #f2f7fc; font: 3.6vh/1.4 system-ui, sans-serif; cursor: default; }
+.tv p, .tv h1, .tv h2 { margin: 0; }
+.tv-kopf { flex: none; display: flex; align-items: center; gap: 1.5vw; font-size: 3.3vh; font-weight: 600; }
+.tv-kopf button { font: inherit; font-size: 5vh; line-height: 1; width: 8vh; height: 6vh; color: inherit; background: #172331; border: 0; border-radius: 1vh; }
+.tv-kopf button:disabled { opacity: .3; }
+.tv-kopf em { margin-left: auto; font-style: normal; font-weight: 400; color: #a9bccf; }
+.tv-test { background: #f0b45c; color: #08121f; border-radius: .8vh; padding: .3vh 1vw; }
+.tv-karte { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 2vh; }
+.tv-medium { position: relative; flex: 1; min-height: 0; min-width: 0; display: flex; align-items: center; justify-content: center; }
+.tv-medium img, .tv-medium video { width: 100%; height: 100%; object-fit: contain; }
+.tv-info { flex: none; max-height: 25vh; overflow: hidden; display: flex; flex-direction: column; gap: .6vh; }
+.tv-info > * { flex: none; }
+.tv-info h1 { font-size: 4.6vh; line-height: 1.2; }
+.tv-info small, .tv-lesen small { font-size: 3.3vh; color: #a9bccf; }
+.tv-info p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.tv-info .tv-neu { color: #f0b45c; }
+.tv-karte[data-hoch] { flex-direction: row; gap: 3vw; }
+.tv-karte[data-hoch] .tv-medium { flex: 0 0 auto; width: 46vw; }
+.tv-karte[data-hoch] .tv-info { flex: 1; max-height: none; min-width: 0; align-self: center; max-height: 100%; }
+.tv-karte[data-text] { flex-direction: column-reverse; }
+.tv-karte[data-text] .tv-medium { align-items: stretch; }
+.tv-lesen { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1vh; }
+.tv-seite { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 2vh; background: #131e2a; border-radius: 1.5vh; padding: 3vh 3vw; font-size: 4.6vh; }
+.tv-seite > * { flex: none; }
+.tv-seite h2 { font-size: 5.4vh; }
+.tv-seite p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.tv-mitte { flex: 1; display: grid; place-items: center; text-align: center; font-size: 5vh; }
+.tv-fehler { color: #ffb9c4; }
+.tv-hinweis { position: absolute; bottom: 3vh; left: 50%; transform: translateX(-50%); background: #f0b45c; color: #08121f; border-radius: 1.2vh; padding: 1vh 2vw; font-weight: 700; white-space: nowrap; }
