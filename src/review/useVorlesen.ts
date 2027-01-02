@@ -25,7 +25,7 @@ export function sprechtext(seiten: Seite[], i: number): string {
     .join(" ");
 }
 
-export function useVorlesen(seiten: Seite[] | null, lies: (text: string) => Promise<ArrayBuffer>, wunsch: { current: boolean }, anhalten: boolean) {
+export function useVorlesen(seiten: Seite[] | null, lies: (text: string) => Promise<ArrayBuffer>, wunsch: { current: boolean }, anhalten: boolean, durchEingabe = false) {
   const [seite, setSeite] = useState(0);
   const [laeuft, setLaeuft] = useState(false);
   const [lage, setLage] = useState<TonLage>(wunsch.current ? "laedt" : "aus");
@@ -34,6 +34,13 @@ export function useVorlesen(seiten: Seite[] | null, lies: (text: string) => Prom
   const uhr = useRef<number>();
   const lauf = useRef(0); // jeder Befehl macht aeltere, noch wartende ungueltig
   const geholt = useRef(new Map<number, Promise<AudioBuffer>>());
+  const ruht = useRef(anhalten);
+  ruht.current = anhalten;
+  /** clawd #7523: lief etwas, als die Eingabe aufging? Dann nach dem Schliessen weiter. */
+  const nachEingabe = useRef(false);
+  /** Nur eine offene Eingabe setzt danach fort; spricht die App selbst, beginnt nichts von selbst. */
+  const eingabe = useRef(durchEingabe);
+  eingabe.current = durchEingabe;
 
   const still = useCallback(() => {
     window.clearTimeout(uhr.current);
@@ -62,15 +69,21 @@ export function useVorlesen(seiten: Seite[] | null, lies: (text: string) => Prom
   );
 
   const spiele = useCallback(
-    async (i: number): Promise<void> => {
+    async (i: number, ausdruecklich = false): Promise<void> => {
       if (!seiten) return;
       const nr = ++lauf.current;
       still();
+      if (ruht.current && !ausdruecklich) { // clawd #7523: Eingabe offen -> nichts startet, die Seite wird gemerkt
+        setSeite(i);
+        setLaeuft(false);
+        nachEingabe.current = eingabe.current;
+        return;
+      }
       setSeite(i);
       setLaeuft(true);
       const fertig = () => {
         if (nr !== lauf.current) return;
-        if (i + 1 < seiten.length) void spiele(i + 1);
+        if (i + 1 < seiten.length) void spiele(i + 1, ausdruecklich);
         else setLaeuft(false);
       };
       if (!wunsch.current) {
@@ -90,10 +103,18 @@ export function useVorlesen(seiten: Seite[] | null, lies: (text: string) => Prom
         }
         const ton = await hole(k, i);
         if (nr !== lauf.current) return;
+        if (ruht.current && !ausdruecklich) { // Seite war noch beim Laden, als die Eingabe aufging
+          setLaeuft(false);
+          nachEingabe.current = eingabe.current;
+          return;
+        }
         const q = k.createBufferSource();
         q.buffer = ton;
         q.connect(k.destination);
-        q.onended = fertig;
+        q.onended = () => {
+          if (quelle.current === q) quelle.current = null;
+          fertig();
+        };
         quelle.current = q;
         q.start(0);
         setLage("an");
@@ -110,28 +131,36 @@ export function useVorlesen(seiten: Seite[] | null, lies: (text: string) => Prom
 
   /** Pause behaelt die Stelle im Satz. */
   const halte = useCallback(() => {
-    setLaeuft(false);
+    setLaeuft((war) => {
+      if (war && ruht.current && eingabe.current) nachEingabe.current = true;
+      return false;
+    });
     if (quelle.current && kontext.current) return void kontext.current.suspend()?.catch(() => undefined);
     lauf.current++;
     window.clearTimeout(uhr.current);
   }, []);
   const weiter = () => {
-    if (!quelle.current || !kontext.current) return void spiele(seite);
+    if (!quelle.current || !kontext.current) return void spiele(seite, true); // ausdruecklicher Tipp
     setLaeuft(true);
     void kontext.current.resume()?.catch(() => undefined);
   };
   const umschalten = () => {
     wunsch.current = !(lage === "an" || lage === "laedt");
-    if (laeuft || wunsch.current) return void spiele(seite);
+    if (laeuft || wunsch.current) return void spiele(seite, true);
     lauf.current++;
     still();
     setLage("aus");
   };
 
-  const ruht = useRef(anhalten);
-  ruht.current = anhalten;
   useEffect(() => {
-    if (anhalten) halte();
+    if (anhalten) return void halte();
+    if (!nachEingabe.current) return;
+    nachEingabe.current = false; // Eingabe zu: an derselben Stelle weiter
+    if (quelle.current && kontext.current) {
+      setLaeuft(true);
+      void kontext.current.resume()?.catch(() => undefined);
+    } else void spiele(seite);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [anhalten, halte]);
   useEffect(() => {
     if (!seiten) return;

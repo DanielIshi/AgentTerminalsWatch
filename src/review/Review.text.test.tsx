@@ -88,6 +88,33 @@ describe("Textkarte", () => {
     expect(antworten).toHaveBeenCalledWith("t1", "ja", expect.objectContaining({ medium_geladen: true, durch_zeit: false }));
   });
 
+  it("clawd #7523: Seite laedt noch, Anmerkung geht auf -> nichts spielt; nach Zurueck an derselben Stelle weiter", async () => {
+    let gib: (b: ArrayBuffer) => void = () => {};
+    lies.mockImplementationOnce(() => new Promise<ArrayBuffer>((f) => { gib = f; }));
+    zeige();
+    await ruhe(50); // Seite 1 wird gerade gesprochen (geholt), noch kein Ton
+    expect(ton.quellen.length).toBe(0);
+    await klick("Anmerkung");
+    gib(new ArrayBuffer(4)); // der Ton kommt an, waehrend die Eingabe offen ist
+    await ruhe(1_000);
+    expect(ton.quellen.length).toBe(0); // nichts laeuft in die Aufnahme
+    await klick("Zurück");
+    await ruhe(100);
+    expect(ton.quellen.length).toBe(1); // weiter an derselben Seite
+    expect(seite()).toContain("Erster Absatz.");
+  });
+
+  it("clawd #7523: laufendes Vorlesen haelt beim Oeffnen der Eingabe an und geht danach weiter", async () => {
+    zeige();
+    await ruhe(1_000);
+    expect(ton.zustand).toBe("running");
+    await klick("Nein");
+    expect(ton.zustand).toBe("suspended");
+    await klick("Zurück");
+    await ruhe(50);
+    expect(ton.zustand).toBe("running");
+  });
+
   it("Nein geht jederzeit; Grund und Anmerkung tragen die Seite", async () => {
     zeige();
     await ruhe(1_000);

@@ -8,14 +8,16 @@ interface Props {
   tonWunsch: { current: boolean };
   /** Die App spricht oder nimmt auf, oder er tippt: anhalten. */
   anhalten: boolean;
+  /** clawd #7523: angehalten, weil Anmerkung oder Nein offen ist; danach geht es weiter. */
+  durchEingabe?: boolean;
   onSeite: (nummer: number) => void;
   onEndeErreicht: () => void;
   onKaputt: () => void;
 }
 
-export default function Textseiten({ url, lies, tonWunsch, anhalten, onSeite, onEndeErreicht, onKaputt }: Props) {
+export default function Textseiten({ url, lies, tonWunsch, anhalten, durchEingabe = false, onSeite, onEndeErreicht, onKaputt }: Props) {
   const [seiten, setSeiten] = useState<Seite[] | null>(null);
-  const { seite, laeuft, lage, spiele, halte, weiter, umschalten } = useVorlesen(seiten, lies, tonWunsch, anhalten);
+  const { seite, laeuft, lage, spiele, halte, weiter, umschalten } = useVorlesen(seiten, lies, tonWunsch, anhalten, durchEingabe);
 
   useEffect(() => {
     let da = true;

@@ -264,6 +264,7 @@ function Karte({ karte, reviews, auto, vorne, tonWunsch, spricht, startEingabe, 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const video = useCallback(() => videoRef.current, []);
   const [spielt, setSpielt] = useState(false);
+  const filmVorEingabe = useRef(false);
   const ton = useTon(karte.medium === "video" ? url : undefined, video, tonWunsch);
   const { halte, spiele } = ton;
   const istText = karte.medium === "text"; // geladen heisst dort: letzte Seite erreicht
@@ -322,6 +323,8 @@ function Karte({ karte, reviews, auto, vorne, tonWunsch, spricht, startEingabe, 
     if (meintVorige()) return;
     reviews.halten(karte.id, fassung);
     auto.getippt();
+    filmVorEingabe.current = spielt; // clawd #7523: Film haelt schon beim Oeffnen an, nicht erst am Mikrofon
+    halte();
     setEingabe(art);
     onTippt(true);
   };
@@ -329,6 +332,8 @@ function Karte({ karte, reviews, auto, vorne, tonWunsch, spricht, startEingabe, 
     if (eingabe === "kommentar") schreibeNotiz("");
     setEingabe(null);
     onTippt(false);
+    if (filmVorEingabe.current) void spiele(); // an derselben Stelle weiter
+    filmVorEingabe.current = false;
   };
   const sendeNotiz = async () => {
     const angekommen = reviews.anmerken(karte.id, fassung, mitSeite(notiz.trim()));
@@ -345,7 +350,7 @@ function Karte({ karte, reviews, auto, vorne, tonWunsch, spricht, startEingabe, 
   ) : !url ? (
     <p>Lädt …</p>
   ) : istText ? (
-    <Textseiten url={url} lies={reviews.lies} tonWunsch={tonWunsch} anhalten={spricht || eingabe !== null || pausiert && !geblaettert} onSeite={setSeite} onEndeErreicht={() => setGeladen(true)} onKaputt={() => setKaputt(true)} />
+    <Textseiten url={url} lies={reviews.lies} tonWunsch={tonWunsch} anhalten={spricht || eingabe !== null || pausiert && !geblaettert} durchEingabe={eingabe !== null && !spricht} onSeite={setSeite} onEndeErreicht={() => setGeladen(true)} onKaputt={() => setKaputt(true)} />
   ) : karte.medium === "video" ? (
     <video
       ref={stumm}
