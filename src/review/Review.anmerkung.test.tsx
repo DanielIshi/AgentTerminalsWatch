@@ -8,7 +8,7 @@ import React from "react";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const f = vi.hoisted(() => ({ zurueck: [] as (() => void)[], nativ: false, mikro: { offen: 0, zu: 0 } }));
+const f = vi.hoisted(() => ({ zurueck: [] as (() => void)[], nativ: false, mikro: { offen: 0, zu: 0 }, pegel: 0 }));
 vi.mock("@capacitor/core", async (orig) => {
   const echt = await orig<typeof import("@capacitor/core")>();
   return { ...echt, Capacitor: { ...echt.Capacitor, isNativePlatform: () => f.nativ, getPlatform: () => "web" } };
@@ -27,7 +27,7 @@ vi.mock("../voice/recorder", async (orig) => ({
   openMic: async () => {
     f.mikro.offen++;
     const zu = () => void f.mikro.zu++;
-    return { start: () => {}, stop: async () => (zu(), new Blob(["ton"], { type: "audio/webm" })), cancel: zu, close: zu };
+    return { start: () => {}, level: () => f.pegel, stop: async () => (zu(), new Blob(["ton"], { type: "audio/webm" })), cancel: zu, close: zu };
   },
 }));
 vi.mock("../voice/useBlackbox", () => ({ useBlackbox: () => {} }));
@@ -73,7 +73,7 @@ beforeEach(() => {
   localStorage.setItem("CapacitorStorage.voice.password", "p");
   vi.stubGlobal("fetch", vi.fn(netz));
   Object.assign(server, { karten: [karte(1), karte(2), karte(3)], posts: [], ohneNetz: false });
-  Object.assign(f, { zurueck: [], nativ: false, mikro: { offen: 0, zu: 0 } });
+  Object.assign(f, { zurueck: [], nativ: false, mikro: { offen: 0, zu: 0 }, pegel: 0 });
   let n = 0;
   URL.createObjectURL = vi.fn(() => `blob:karte-${++n}`);
   URL.revokeObjectURL = vi.fn();
@@ -179,21 +179,55 @@ describe("Anmerkung", () => {
     expect(liste()[0]).not.toContain("wird noch gesendet");
   });
 
-  it("Diktat schreibt in das Feld und gibt das Mikrofon wieder frei", async () => {
+  it("clawd #7519: Anmerkung oeffnet das Mikrofon sofort; Tippen ins Feld schaltet es ab", async () => {
     await imModus();
     await tippe("Anmerkung");
-    schreibe("Logo:");
-    await tippe("Sprechen");
     expect(f.mikro).toEqual({ offen: 1, zu: 0 });
-    await tippe("Aufnahme beenden");
-    expect(feld().value).toBe("Logo: bitte heller");
+    expect(modus().querySelector(".rm-diktat-an")).toBeTruthy(); // rot, pulsierend
+    schreibe("Logo:");
     expect(f.mikro).toEqual({ offen: 1, zu: 1 });
+    expect(knopf("Mikrofon aus (du tippst)").disabled).toBe(true);
+    await warte(30_000);
+    expect(f.mikro.offen).toBe(1); // geht nicht wieder an
+    expect(kommentare()).toEqual([]);
+  });
+
+  it("clawd #7519: sprechen, 2 s Stille traegt ein, weitere 2 s senden die Anmerkung", async () => {
+    await imModus();
+    await tippe("Anmerkung");
+    f.pegel = 0.3;
+    await warte(1_000);
+    f.pegel = 0;
+    await warte(2_300);
+    expect(feld().value).toBe("bitte heller");
+    expect(kommentare()).toEqual([]);
+    await warte(2_500);
+    expect(kommentare().map((p) => p.grund)).toEqual(["bitte heller"]);
+    expect(server.posts.filter((p) => p.aktion === "ja")).toEqual([]); // ein Diktat gibt nie frei
+  });
+
+  it("clawd #7519: nichts gesagt heisst nichts senden", async () => {
+    await imModus();
+    await tippe("Anmerkung");
+    await warte(25_000);
+    expect(kommentare()).toEqual([]);
+    expect(f.mikro.zu).toBe(1);
+  });
+
+  it("clawd #7519: beim Nein landet das Gesagte im Grund und geht als Nein raus, nie als Ja", async () => {
+    await imModus();
+    await tippe("Nein");
+    f.pegel = 0.3;
+    await warte(1_000);
+    f.pegel = 0;
+    await warte(5_000);
+    const e = server.posts.filter((p) => ["ja", "nein"].includes(p.aktion as string));
+    expect(e.map((p) => [p.karte, p.aktion, p.grund])).toEqual([["k1", "nein", "bitte heller"]]);
   });
 
   it("Wegwischen waehrend der Aufnahme gibt das Mikrofon frei", async () => {
     await imModus();
     await tippe("Anmerkung");
-    await tippe("Sprechen");
     await wische(-200);
     expect(f.mikro.zu).toBe(1);
   });

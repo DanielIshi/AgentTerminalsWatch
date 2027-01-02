@@ -259,6 +259,11 @@ function Karte({ karte, reviews, auto, vorne, tonWunsch, spricht, startEingabe, 
   const tipptRef = useRef(false);
   tipptRef.current = eingabe !== null;
   const [grund, setGrund] = useState("");
+  const grundJetzt = useRef(""); // clawd #7519: das Diktat sendet, bevor der neue Grund gerendert ist
+  grundJetzt.current = grund;
+  /** clawd #7519: er tippt ins Feld, das Mikrofon bleibt aus (je Eingabe neu). */
+  const [tipptSelbst, setTipptSelbst] = useState(false);
+  useEffect(() => setTipptSelbst(false), [eingabe, karte.id]);
   const [sendet, setSendet] = useState(false);
   const [fehler, setFehler] = useState("");
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -336,7 +341,9 @@ function Karte({ karte, reviews, auto, vorne, tonWunsch, spricht, startEingabe, 
     filmVorEingabe.current = false;
   };
   const sendeNotiz = async () => {
-    const angekommen = reviews.anmerken(karte.id, fassung, mitSeite(notiz.trim()));
+    const text = (localStorage.getItem(entwurf) ?? notiz).trim(); // clawd #7519: Diktat sendet vor dem Rendern
+    if (!text) return;
+    const angekommen = reviews.anmerken(karte.id, fassung, mitSeite(text));
     auto.getippt();
     schliesseEingabe();
     const ok = await angekommen;
@@ -441,9 +448,25 @@ function Karte({ karte, reviews, auto, vorne, tonWunsch, spricht, startEingabe, 
             rows={2}
             maxLength={2000}
             value={eingabe === "nein" ? grund : notiz}
-            onChange={(e) => (eingabe === "nein" ? setGrund : schreibeNotiz)(e.target.value)}
+            onChange={(e) => {
+              setTipptSelbst(true);
+              (eingabe === "nein" ? setGrund : schreibeNotiz)(e.target.value);
+            }}
           />
-          <Diktat erkenne={reviews.erkenne} onAufnahme={halte} onText={eingabe === "nein" ? (t) => setGrund((g) => `${g} ${t}`.trim().slice(0, 2000)) : diktiert} />
+          <Diktat
+            key={`${karte.id}-${eingabe}`}
+            sofort
+            aus={tipptSelbst}
+            erkenne={reviews.erkenne}
+            onAufnahme={halte}
+            onText={eingabe === "nein" ? (t) => setGrund((grundJetzt.current = `${grundJetzt.current} ${t}`.trim().slice(0, 2000))) : diktiert}
+            onEnde={(gesagt) => {
+              // clawd #7519: 4 s Stille nach dem Gesagten sendet; nichts gesagt heisst nichts senden. Nie ein Ja.
+              if (!gesagt || zu) return;
+              if (eingabe === "nein") void antworte("nein", false, grundJetzt.current);
+              else void sendeNotiz();
+            }}
+          />
           <div className="rm-knoepfe">
             <button type="button" onClick={schliesseEingabe}>Zurück</button>
             {eingabe === "nein" ? (
