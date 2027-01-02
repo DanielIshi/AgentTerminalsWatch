@@ -36,10 +36,14 @@ export const TILES: Tile[] = [
   { id: "info", label: "Info", glyph: "ⓘ", kind: "view", view: "info" },
 ];
 
-/** Kacheln je Startbildschirm: Uhr (rund, klein, quadratisch) 4, sonst 6. */
+/** Uhr: kleiner, etwa quadratischer BILDSCHIRM (nicht das Fenster: die Handytastatur macht es auch kurz). */
+export function istUhr(width: number, height: number): boolean {
+  return width > 0 && height > 0 && Math.min(width, height) <= 420 && Math.abs(width - height) < 60;
+}
+
+/** Kacheln je Startbildschirm: Uhr 4 im Ring, sonst 12 im Raster (Daniel 02.01.2027). */
 export function capacityFor(width: number, height: number): number {
-  if (width > 0 && height > 0 && Math.min(width, height) <= 420 && Math.abs(width - height) < 60) return 4;
-  return 6;
+  return istUhr(width, height) ? 4 : 12;
 }
 
 export function paginate<T>(items: T[], perPage: number): T[][] {

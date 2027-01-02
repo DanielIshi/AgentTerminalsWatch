@@ -3,6 +3,7 @@ import React from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Home, { type HomeProps } from "./Home";
+import { TILES } from "./tiles";
 
 beforeEach(() => vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("offline"))));
 afterEach(() => {
@@ -69,4 +70,32 @@ it("zeigt alle geladenen Nachrichten mit ihrem urspruenglichen Absender", () => 
   fireEvent.click(screen.getByRole("button", { name: "Gesamten Frage-Antwort-Verlauf ein- oder ausblenden" }));
   expect(screen.getByText("Nachricht 0", { exact: false }).textContent).toContain("ICT:");
   expect(screen.getByText("Nachricht 44", { exact: false }).textContent).toContain("CEO:");
+});
+
+describe("Startseite als Raster (Daniel 02.01.2027)", () => {
+  const messe = (w: number, h: number) => {
+    vi.stubGlobal("screen", { width: w, height: h });
+  };
+  afterEach(() => vi.restoreAllMocks());
+
+  it("Handy: alle Kacheln im Raster auf einer Seite, Mikrofon und Leiste stehen darunter", () => {
+    messe(412, 800);
+    const onTile = vi.fn();
+    render(<Home {...base} onTile={onTile} micSlot={<div data-testid="leiste" />} />);
+    const raster = document.querySelector(".raster")!;
+    expect(raster.querySelectorAll(".tile")).toHaveLength(TILES.length);
+    expect(raster.querySelector(".orb-hit")).toBeNull();
+    const danach = (a: Element, b: Element) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(danach(raster, document.querySelector(".orb-hit")!)).toBe(true);
+    expect(danach(document.querySelector(".orb-hit")!, screen.getByTestId("leiste"))).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Agenten" }));
+    expect(onTile).toHaveBeenCalledWith(expect.objectContaining({ id: "agenten" }));
+  });
+
+  it("Uhr: bleibt beim Ring um die Entitaet", () => {
+    messe(384, 384);
+    render(<Home {...base} />);
+    expect(document.querySelector(".raster")).toBeNull();
+    expect(document.querySelectorAll(".field .tiles .tile")).toHaveLength(4);
+  });
 });

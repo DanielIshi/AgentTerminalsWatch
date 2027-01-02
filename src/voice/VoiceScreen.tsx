@@ -1092,7 +1092,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     unlockAudio(); // Autoplay-Gate synchron innerhalb der Nutzergeste oeffnen
     logEvent("orb", "down", { phase: phaseRef.current, freihand: freihandRef.current });
     if (settingsRef.current.micAus) {
-      setInfo("Mikro ist aus, oben auf „Mikro an“ tippen");
+      setInfo("Mikro ist aus, auf „Mikro an“ tippen");
       return;
     }
     pressing.current = true;
@@ -1292,7 +1292,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     blackboxSoll({ mode: settings.micMode, micAus: settings.micAus, appAktiv, loaded }),
   );
 
-  // Freihand ist der STANDARD: nach Start, Anmeldung und OTA-Neustart hoert die App von selbst zu.
+  // Der App-Start ist immer manuell und stumm (startStumm, Daniel 02.01.2027). Steht hier trotzdem Freihand, hoert die App von selbst zu.
   // "hoert nicht zu" gilt nur nach ausdruecklichem Tipp (diese Sitzung) oder wenn es in den
   // Einstellungen dauerhaft abgeschaltet ist. Nur in der App (im Browser braucht das Mikrofon eine Geste).
   useEffect(() => {
@@ -1416,7 +1416,8 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
     if (mode === settingsRef.current.micMode) return;
     if (freihandRef.current) await toggleFreihand(); // Freihand aus (sendet eine laufende Sprache, statt sie zu verwerfen)
     else if (phaseRef.current === "recording" || phaseRef.current === "listening") verwirfAufnahme();
-    speicherMikro({ micMode: mode });
+    // Freihand oder Wachwort waehlen heisst: jetzt zuhoeren. Manuell laesst "Mikro aus", wie es ist.
+    speicherMikro(mode === "manuell" ? { micMode: mode } : { micMode: mode, micAus: false });
     setError("");
     setInfo("");
     // Wachwort-Strom startet/stoppt der Effekt unten; Freihand schalten wir hier ein.
@@ -1733,7 +1734,7 @@ function VoiceInner({ onPlay, playingText, settingsSignal = 0, onState, onTile, 
   const listenLabel = settings.micAus ? "Mikro aus" : wachwortLauscht ? "hört auf Hey Jarvis" : undefined;
   // Orb per Tastatur/Screenreader: wie ein Tipp
   const orbTipp = async () => {
-    if (settingsRef.current.micAus) return void setInfo("Mikro ist aus, oben auf „Mikro an“ tippen");
+    if (settingsRef.current.micAus) return void setInfo("Mikro ist aus, auf „Mikro an“ tippen");
     if (settingsRef.current.micMode === "freihand") return void (await toggleFreihand());
     if (phaseRef.current === "recording") return void (await holdUp());
     if (phaseRef.current === "idle") await tapStart();

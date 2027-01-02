@@ -87,6 +87,16 @@ export async function loadSettings(store: KeyValueStore): Promise<VoiceSettings>
   };
 }
 
+/**
+ * Jeder App-Start beginnt manuell mit ausgeschaltetem Mikrofon, egal was zuletzt gewaehlt war
+ * (Daniel 02.01.2027: "soll die immer manuell starten und Mikrofon soll erstmal noch aus sein").
+ * Freihand oder Wachwort schaltet er danach selbst ein.
+ */
+export async function startStumm(store: KeyValueStore): Promise<void> {
+  await store.set({ key: K.micMode, value: "manuell" });
+  await store.set({ key: K.micAus, value: "1" });
+}
+
 export async function saveSettings(store: KeyValueStore, s: VoiceSettings): Promise<void> {
   await store.set({ key: K.baseUrl, value: s.baseUrl });
   await store.set({ key: K.user, value: s.user });

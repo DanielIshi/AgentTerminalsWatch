@@ -1,12 +1,12 @@
 /**
- * Startbildschirm: die Voice-Entitaet gross in der Mitte, frei und erreichbar; die Kacheln
- * liegen im Ring DARUM, auf mehreren wischbaren Seiten (Seitenpunkte unten). Uhr und Handy
- * zeigen dieselbe Oberflaeche, nur Kachelzahl je Seite und Groessen (Container-Queries) aendern sich.
+ * Startbildschirm. Handy und Browser: Kacheln als Raster, darunter Mikrofon-Entitaet und
+ * Mikrofon-Leiste (Daniel 02.01.2027). Uhr: wie bisher die Entitaet in der Mitte, Kacheln im Ring.
+ * Mehr Kacheln als auf eine Seite passen, liegen auf wischbaren Seiten (Seitenpunkte unten).
  */
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Orb, { type OrbPhase, type OrbState } from "./Orb";
 import { fetchAmpelFirst, type Ampel } from "./ampel";
-import { capacityFor, FASSADE, paginate, ringPositions, TILES, type Tile } from "./tiles";
+import { capacityFor, FASSADE, istUhr, paginate, ringPositions, TILES, type Tile } from "./tiles";
 import PlayButton from "../chat/PlayButton";
 import "./home.css";
 
@@ -71,24 +71,11 @@ const AMPEL_TITLE: Record<Ampel, string> = {
 
 export default function Home(p: HomeProps) {
   const [textDraft, setTextDraft] = useState("");
-  const rootRef = useRef<HTMLDivElement | null>(null);
-  const [size, setSize] = useState({ w: 0, h: 0 });
   const [page, setPage] = useState(0);
   const [dir, setDir] = useState(1);
   const [ampel, setAmpel] = useState<Ampel>("grau");
   const swipe = useRef<{ x: number; y: number } | null>(null);
   const swiped = useRef(0);
-
-  useEffect(() => {
-    const el = rootRef.current;
-    if (!el) return;
-    const read = () => setSize({ w: el.clientWidth, h: el.clientHeight });
-    read();
-    if (typeof ResizeObserver !== "function") return;
-    const ro = new ResizeObserver(read);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -101,9 +88,10 @@ export default function Home(p: HomeProps) {
     };
   }, []);
 
-  const pages = useMemo(() => paginate(TILES, capacityFor(size.w, size.h)), [size.w, size.h]);
+  const pages = useMemo(() => paginate(TILES, capacityFor(screen.width, screen.height)), []);
   const cur = Math.min(page, pages.length - 1);
-  const slots = ringPositions(pages[cur].length, RING);
+  const uhr = istUhr(screen.width, screen.height);
+  const slots = uhr ? ringPositions(pages[cur].length, RING) : [];
 
   const go = (n: number) => {
     const next = Math.max(0, Math.min(pages.length - 1, n));
@@ -161,8 +149,50 @@ export default function Home(p: HomeProps) {
   const listening = p.uiState !== "aus";
   const stateName = { aus: "hört nicht zu", hoert: "hört zu", denkt: "denkt …", spricht: "spricht" }[p.uiState];
 
+  const entitaet = (
+    <>
+      <button
+        className="orb-hit"
+        aria-label={p.orbLabel}
+        data-state={p.phase}
+        disabled={p.orbDisabled}
+        onContextMenu={(e) => e.preventDefault()}
+        {...p.orbHandlers}
+      />
+      {!listening && !p.listenOn && (
+        <div className="orb-off" aria-hidden="true" data-testid="orb-off">
+          <svg viewBox="0 0 24 24">
+            <path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0M12 17v4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+            <path d="M4 4l16 16" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+          </svg>
+          <span>hört nicht zu</span>
+        </div>
+      )}
+    </>
+  );
+  const kacheln = (
+    <div className={uhr ? "tiles" : "raster"} key={cur} data-dir={dir}>
+      {pages[cur].map((t, i) => (
+        <button
+          key={t.id}
+          className="tile"
+          aria-label={t.label}
+          style={uhr ? { left: `${slots[i].x}%`, top: `${slots[i].y}%`, width: `${TILE_SIZE}%`, height: `${TILE_SIZE}%` } : undefined}
+          onClick={() => {
+            if (Date.now() - swiped.current < 350) return; // Wischen ist kein Tippen
+            p.onTile(t);
+          }}
+        >
+          <span className="tile-glyph" aria-hidden="true">{t.glyph}</span>
+          <span className="tile-label">{t.label}</span>
+          {t.ampel && <i className="tile-ampel" data-ampel={ampel} title={AMPEL_TITLE[ampel]} aria-label={AMPEL_TITLE[ampel]} />}
+        </button>
+      ))}
+    </div>
+  );
+
   return (
-    <div className="home" ref={rootRef} data-phase={p.phase}>
+    <div className="home" data-phase={p.phase}>
       <header className="home-top">
         <span className="home-agent">
           <i className="home-dot" />
@@ -180,7 +210,7 @@ export default function Home(p: HomeProps) {
           {p.listenLabel ?? stateName}
         </span>
       </header>
-      {p.micSlot}
+      {uhr && p.micSlot}
 
       <div className="home-ceo" data-empty={shownReply ? undefined : "1"} tabIndex={shownReply ? 0 : undefined} onKeyDown={onRotKey(rotReply)} aria-label="Agent-Antworten (Pfeiltasten oben/unten zum Durchblättern)">
         <div className="home-rot">
@@ -227,46 +257,23 @@ export default function Home(p: HomeProps) {
         </aside>
       )}
 
-      <div className="stage" data-state={p.uiState} onPointerDown={onDown} onPointerUp={onUp} onPointerCancel={() => (swipe.current = null)}>
-        <Orb state={p.uiState} level={p.orbLevel} levelReal={p.orbLevelReal ?? true} />
-        <div className="field">
-          <button
-            className="orb-hit"
-            aria-label={p.orbLabel}
-            data-state={p.phase}
-            disabled={p.orbDisabled}
-            onContextMenu={(e) => e.preventDefault()}
-            {...p.orbHandlers}
-          />
-          {!listening && !p.listenOn && (
-            <div className="orb-off" aria-hidden="true" data-testid="orb-off">
-              <svg viewBox="0 0 24 24">
-                <path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0M12 17v4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-                <path d="M4 4l16 16" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-              </svg>
-              <span>hört nicht zu</span>
+      <div className="stage" data-state={p.uiState} data-uhr={uhr || undefined} onPointerDown={onDown} onPointerUp={onUp} onPointerCancel={() => (swipe.current = null)}>
+        {uhr ? (
+          <>
+            <Orb state={p.uiState} level={p.orbLevel} levelReal={p.orbLevelReal ?? true} />
+            <div className="field">{entitaet}{kacheln}</div>
+          </>
+        ) : (
+          <>
+            {kacheln}
+            <div className="orb-zone" data-testid="orb-zone">
+              <Orb state={p.uiState} level={p.orbLevel} levelReal={p.orbLevelReal ?? true} />
+              <div className="field">{entitaet}</div>
             </div>
-          )}
-          <div className="tiles" key={cur} data-dir={dir}>
-            {pages[cur].map((t, i) => (
-              <button
-                key={t.id}
-                className="tile"
-                aria-label={t.label}
-                style={{ left: `${slots[i].x}%`, top: `${slots[i].y}%`, width: `${TILE_SIZE}%`, height: `${TILE_SIZE}%` }}
-                onClick={() => {
-                  if (Date.now() - swiped.current < 350) return; // Wischen ist kein Tippen
-                  p.onTile(t);
-                }}
-              >
-                <span className="tile-glyph" aria-hidden="true">{t.glyph}</span>
-                <span className="tile-label">{t.label}</span>
-                {t.ampel && <i className="tile-ampel" data-ampel={ampel} title={AMPEL_TITLE[ampel]} aria-label={AMPEL_TITLE[ampel]} />}
-              </button>
-            ))}
-          </div>
-        </div>
+          </>
+        )}
       </div>
+      {!uhr && p.micSlot}
 
       <div className="home-cap" role="status" tabIndex={shownUser ? 0 : undefined} onKeyDown={onRotKey(rotUser)}>
         {shownUser ? (

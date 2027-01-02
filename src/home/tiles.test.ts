@@ -5,14 +5,14 @@ describe("capacityFor", () => {
   it("Uhr (384x384) bekommt 4 Kacheln je Seite", () => {
     expect(capacityFor(384, 384)).toBe(4);
   });
-  it("Handy (412x700) bekommt 6 Kacheln je Seite", () => {
-    expect(capacityFor(412, 700)).toBe(6);
+  it("Handy (412x700) bekommt 12 Kacheln je Seite", () => {
+    expect(capacityFor(412, 700)).toBe(12);
   });
-  it("Browser breit bleibt bei 6", () => {
-    expect(capacityFor(1280, 800)).toBe(6);
+  it("Browser breit ebenso", () => {
+    expect(capacityFor(1280, 800)).toBe(12);
   });
-  it("0x0 (jsdom/unmessbar) faellt auf 6, nie auf 0", () => {
-    expect(capacityFor(0, 0)).toBe(6);
+  it("0x0 (jsdom/unmessbar) faellt auf 12, nie auf 0", () => {
+    expect(capacityFor(0, 0)).toBe(12);
   });
 });
 
@@ -91,8 +91,8 @@ describe("TILES", () => {
     const ids = TILES.map((t) => t.id);
     expect(new Set(ids).size).toBe(ids.length);
   });
-  it("mehr als 6 Kacheln: Handy hat dadurch mehrere Startbildschirme", () => {
-    expect(paginate(TILES, 6).length).toBeGreaterThan(1);
+  it("Handy zeigt alle Kacheln auf einem Startbildschirm", () => {
+    expect(paginate(TILES, capacityFor(412, 700))).toHaveLength(1);
   });
 });
 
@@ -129,7 +129,7 @@ describe("pickEmbeddable", () => {
 describe("Kachel Browser live (clawd GH#3694)", () => {
   const t = () => TILES.find((x) => x.id === "browser");
   it("liegt auf dem ersten Startbildschirm des Handys", () => {
-    expect(paginate(TILES, 6)[0].map((x) => x.id)).toContain("browser");
+    expect(paginate(TILES, capacityFor(412, 700))[0].map((x) => x.id)).toContain("browser");
     expect(t()?.label).toBe("Browser live");
   });
   it("oeffnet extern die angemeldete Company-Ansicht, ohne Kennwort oder Token in der Adresse", () => {
