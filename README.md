@@ -26,6 +26,11 @@ scripts/release.sh            # Web + OTA + APK (APK nur bei nativen Aenderungen
 scripts/release.sh --no-apk   # nur Web und OTA-Live-Update
 ```
 
+**Dauerregel (Daniel, 02.01.2027, 02:25 per Sprache):** Ist eine Fassung fertig und sind die Tests gruen, wird sie sofort per OTA
+veroeffentlicht, ohne Rueckfrage. Daniel tippt selbst unter Info auf "Aktualisieren". Danach ihm die neue Nummer nennen.
+Geld, Zugaenge, Loeschen und Nachrichten an Dritte sind davon nicht beruehrt.
+Testrechner: `ATW_TEST_HOST=claude@100.83.124.107` (dell-7740).
+
 - Web: `/var/www/agentic-movers/apps/atw/` (= `dashboard.agentic-movers.com/atw/`, hinter Login).
 - OTA (selbst gehostet, kein Cloud-Dienst): `https://apps.agentic-movers.com/atw-live/version.json` + `bundle-<commit>.zip`,
   SHA-256 im Manifest, Rollback ueber `notifyAppReady`, Aktivierung nur ausserhalb eines laufenden Gespraechs.
